@@ -1,0 +1,22 @@
+/* Shared interaction policy: controls do not draw focus/active rings.
+   Keep focus handling, keyboard navigation, and existing background feedback. */
+:is(
+  button,
+  summary,
+  a[href],
+  [role="button"],
+  [role="separator"][tabindex],
+  [role="combobox"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  [role="option"],
+  [data-sonner-toast],
+  .ui-select-trigger,
+  .ui-quiet-input
+):is(:focus, :focus-visible, :active, [data-state="open"]) {
+  outline: none !important;
+  box-shadow: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+}

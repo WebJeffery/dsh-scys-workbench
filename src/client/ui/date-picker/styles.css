@@ -1,0 +1,29 @@
+.ui-picker-calendar {
+  --rdp-accent-color: var(--picker-accent, #a94e13);
+  --rdp-accent-background-color: var(--picker-soft, #f7f3ec);
+  --rdp-day-width: 34px;
+  --rdp-day-height: 34px;
+  --rdp-day_button-width: 32px;
+  --rdp-day_button-height: 32px;
+  --rdp-day_button-border-radius: 7px;
+  --rdp-selected-border: 1px solid var(--rdp-accent-color);
+  --rdp-nav-height: 32px;
+  --rdp-nav_button-width: 30px;
+  --rdp-nav_button-height: 30px;
+  padding: 9px;
+}
+.ui-picker-calendar .rdp-month_caption {
+  font-size: 14px;
+  padding-inline-start: 6px;
+}
+.ui-picker-calendar .rdp-weekday {
+  font-size: 11px;
+}
+.ui-picker-calendar .rdp-day_button:hover:not(:disabled),
+.ui-picker-calendar .rdp-selected .rdp-day_button {
+  background: var(--rdp-accent-background-color);
+}
+.ui-picker-calendar .rdp-chevron {
+  width: 16px;
+  height: 16px;
+}

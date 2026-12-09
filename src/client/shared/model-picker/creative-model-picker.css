@@ -1,0 +1,183 @@
+.scys-app .creative-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--scys-muted);
+}
+.scys-app .creative-model-trigger[data-state="open"] {
+  background: var(--scys-tint);
+  color: var(--scys-text);
+}
+.creative-model-trigger svg {
+  flex: none;
+}
+.creative-model-trigger[data-state="open"] .creative-model-chevron {
+  transform: rotate(180deg);
+}
+.creative-model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scys-model-popover {
+  --picker-text: var(--dsw-alias-label-primary, #282c31);
+  --picker-muted: var(--dsw-alias-label-secondary, #626b75);
+  --picker-border: var(--dsw-alias-border-l2, #e1e4e7);
+  --picker-surface: var(--dsw-alias-bg-overlay, #fff);
+  --picker-accent: var(--dsw-alias-brand-primary, #168471);
+  --picker-selected: color-mix(
+    in srgb,
+    var(--picker-accent) 12%,
+    var(--picker-surface)
+  );
+  --picker-hover: color-mix(in srgb, var(--picker-text) 7%, transparent);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  z-index: 150;
+  width: min(
+    304px,
+    var(--radix-popover-content-available-width, calc(100vw - 24px))
+  );
+  max-height: min(
+    410px,
+    var(--radix-popover-content-available-height, calc(100dvh - 24px))
+  );
+  overflow: hidden;
+  border: 1px solid var(--picker-border);
+  border-radius: 12px;
+  background: var(--picker-surface);
+  color: var(--picker-text);
+  font:
+    13px/1.35 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    sans-serif;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.14);
+}
+.scys-model-popover button {
+  appearance: none;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.scys-model-popover button:hover {
+  background: var(--picker-hover);
+}
+.scys-model-popover button:focus-visible,
+.scys-model-search:focus-within {
+  outline: 2px solid var(--picker-accent);
+  outline-offset: -2px;
+}
+.scys-model-popover button[aria-pressed="true"] {
+  background: var(--picker-selected);
+}
+.scys-model-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 8px 2px;
+  padding: 0 9px;
+  min-height: 32px;
+  border-radius: 6px;
+  background: var(--picker-hover);
+  color: var(--picker-muted);
+}
+.scys-model-search svg {
+  flex: none;
+}
+.scys-model-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  font: inherit;
+  color: var(--picker-text);
+  background: transparent;
+}
+.scys-model-search input::placeholder {
+  color: var(--picker-muted);
+}
+.scys-model-options {
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.scys-model-group {
+  padding-top: 5px;
+}
+.scys-model-provider {
+  padding: 6px 8px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--picker-muted);
+  overflow-wrap: anywhere;
+}
+.scys-model-popover .creative-model-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 33px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  text-align: start;
+}
+.scys-model-option-name,
+.scys-model-default-name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.scys-model-default-name {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--picker-muted);
+}
+.scys-model-check {
+  flex: none;
+  color: var(--picker-accent);
+}
+.scys-model-effort,
+.scys-model-footer {
+  flex: none;
+  border-top: 1px solid var(--picker-border);
+  padding: 6px 8px;
+}
+.scys-model-effort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--picker-muted);
+  font-size: 11px;
+}
+.scys-model-effort-options {
+  display: flex;
+  gap: 3px;
+}
+.scys-model-effort-options button {
+  min-height: 27px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: var(--picker-text);
+}
+.scys-model-empty {
+  margin: 0;
+  padding: 12px 8px;
+  color: var(--picker-muted);
+}

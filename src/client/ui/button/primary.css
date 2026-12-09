@@ -1,0 +1,72 @@
+@import "../interaction.css";
+
+/* Shared primary button colors; modules keep their own sizing and layout. */
+:is(
+  button[data-variant="primary"],
+  .draftbox .draftbox-primary,
+  .draftbox-dialog .draftbox-primary,
+  .topic-library .topic-header-actions .topic-primary,
+  .topic-library .topic-quick-add .topic-primary,
+  .topic-library .topic-primary,
+  .topic-dialog .topic-primary,
+  .schedule-workspace .schedule-primary,
+  .schedule-dialog .schedule-primary,
+  .template-dialog .template-primary,
+  .creator-identity-page .creator-identity-primary,
+  .hotspot-center .hotspot-primary,
+  .hotspot-dialog .hotspot-primary,
+  .kd-workspace .kd-primary
+) {
+  background: var(
+    --ui-primary-button-background,
+    rgb(var(--color-primary, 249 139 54))
+  );
+  border-color: transparent;
+  color: #fff;
+}
+:is(
+    button[data-variant="primary"],
+    .draftbox .draftbox-primary,
+    .draftbox-dialog .draftbox-primary,
+    .topic-library .topic-header-actions .topic-primary,
+    .topic-library .topic-quick-add .topic-primary,
+    .topic-library .topic-primary,
+    .topic-dialog .topic-primary,
+    .schedule-workspace .schedule-primary,
+    .schedule-dialog .schedule-primary,
+    .template-dialog .template-primary,
+    .creator-identity-page .creator-identity-primary,
+    .hotspot-center .hotspot-primary,
+    .hotspot-dialog .hotspot-primary,
+    .kd-workspace .kd-primary
+  ):enabled:hover {
+  background: color-mix(
+    in srgb,
+    var(--ui-primary-button-background, rgb(var(--color-primary, 249 139 54)))
+      94%,
+    white
+  );
+  color: #fff;
+}
+:is(
+    button[data-variant="primary"],
+    .draftbox .draftbox-primary,
+    .draftbox-dialog .draftbox-primary,
+    .topic-library .topic-header-actions .topic-primary,
+    .topic-library .topic-quick-add .topic-primary,
+    .topic-library .topic-primary,
+    .topic-dialog .topic-primary,
+    .schedule-workspace .schedule-primary,
+    .schedule-dialog .schedule-primary,
+    .template-dialog .template-primary,
+    .creator-identity-page .creator-identity-primary,
+    .hotspot-center .hotspot-primary,
+    .hotspot-dialog .hotspot-primary,
+    .kd-workspace .kd-primary
+  ):enabled:active {
+  background: var(
+    --ui-primary-button-background,
+    rgb(var(--color-primary-pressed, 210 96 18))
+  );
+  color: #fff;
+}

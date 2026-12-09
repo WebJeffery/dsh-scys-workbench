@@ -1,0 +1,114 @@
+@import "../button/primary.css";
+@import "../interaction.css";
+@import "../control-surfaces.css";
+
+.ui-picker-popover,
+.ui-picker-button,
+.ui-picker-input {
+  --picker-surface: var(--ui-control-surface);
+  --picker-soft: var(--ui-control-soft);
+  --picker-line: var(--ui-control-line);
+  --picker-ink: var(--ui-control-ink);
+  --picker-muted: var(--ui-control-muted);
+  --picker-accent: rgb(var(--color-accent-primary, 169 78 19));
+  color: var(--picker-ink);
+}
+.ui-picker-popover {
+  z-index: 120;
+  max-width: calc(100vw - 24px);
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  border: 1px solid var(--picker-line);
+  border-radius: 12px;
+  background: var(--picker-surface);
+  box-shadow: 0 8px 28px rgb(23 32 44 / 0.12);
+  font-size: 13px;
+}
+.ui-picker-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--picker-line);
+  border-radius: 8px;
+  background: var(--picker-soft);
+  font: inherit;
+  cursor: pointer;
+}
+.ui-picker-button svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.ui-picker-button[data-variant="ghost"] {
+  border-color: transparent;
+  background: transparent;
+}
+.ui-picker-button[data-size^="icon"] {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 3px;
+}
+.ui-picker-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ui-picker-button[data-variant="ghost"]:hover:not(:disabled),
+.ui-picker-button[aria-selected="true"] {
+  background: var(--ui-control-hover);
+}
+.ui-picker-button.ui-picker-field {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  font-variant-numeric: tabular-nums;
+}
+.ui-picker-field svg,
+.ui-picker-field[data-empty="true"] {
+  color: var(--picker-muted);
+}
+.ui-picker-input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--picker-line);
+  border-radius: 6px;
+  background: var(--picker-soft);
+}
+.ui-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  border-top: 1px solid var(--picker-line);
+}
+.ui-time-picker {
+  width: 192px;
+}
+.ui-time-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ui-time-column + .ui-time-column {
+  border-left: 1px solid var(--picker-line);
+}
+.ui-time-heading {
+  padding: 7px;
+  border-bottom: 1px solid var(--picker-line);
+  color: var(--picker-muted);
+  text-align: center;
+}
+.ui-time-options {
+  position: relative;
+  height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.ui-time-options button {
+  display: flex;
+  width: 100%;
+  margin: 1px 0;
+  font-variant-numeric: tabular-nums;
+}

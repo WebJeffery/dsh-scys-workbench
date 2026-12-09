@@ -1,0 +1,94 @@
+{
+  "name": "dsh-scys-workbench",
+  "version": "0.1.0",
+  "description": "通过生财有术官方 MCP 在 DeepSeek Harness 中浏览、筛选和阅读帖子，并就内容向 AI 提问。",
+  "license": "SEE LICENSE IN LICENSE-Beav",
+  "type": "module",
+  "packageManager": "pnpm@10.17.0",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./icon": "./assets/icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime"
+      ]
+    }
+  },
+  "files": [
+    "lib",
+    "assets/icon.svg",
+    "cordis.patch.yml",
+    "dsh.plugin.json",
+    "README.md",
+    "docs/images",
+    "LICENSE",
+    "LICENSE-Beav",
+    "locale"
+  ],
+  "scripts": {
+    "build": "node build.mjs && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "lint": "eslint .",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build",
+    "prepare": "pnpm run build",
+    "prepublishOnly": "pnpm run check"
+  },
+  "engines": {
+    "node": "^22.19 || >=24",
+    "dsh": ">=0.2.1-rc.5 <0.3.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "dependencies": {
+    "@earendil-works/pi-mcp": "1.5.2",
+    "proper-lockfile": "4.1.2",
+    "@radix-ui/react-dialog": "1.1.15",
+    "@radix-ui/react-popover": "^1.3.1",
+    "@radix-ui/react-select": "2.2.6",
+    "lucide-react": "^0.577.0",
+    "react-day-picker": "9.11.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "sonner": "2.0.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.30.0",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.30.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^6.0.0",
+    "typescript-eslint": "^8.35.0",
+    "@types/proper-lockfile": "4.1.4"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness"
+  ],
+  "displayName": "生财有术工作台",
+  "private": true,
+  "icon": "./assets/icon.svg"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "dsh-scys-workbench",
+  "version": "0.1.0",
+  "main": "lib/index.js",
+  "description": "生财有术工作台 · DeepSeek Harness 官方 MCP 阅读插件",
+  "engines": {
+    "dsh": ">=0.2.1-rc.5 <0.3.0"
+  },
+  "contributes": {
+    "tools": [],
+    "skills": []
+  }
+}

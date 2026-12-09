@@ -1,0 +1,30 @@
+/* Neutral shared control surfaces stay consistent on white pages and dialogs. */
+:is(
+  .ui-select-trigger,
+  .ui-select-content,
+  .ui-picker-popover,
+  .ui-picker-button,
+  .ui-picker-input
+) {
+  --ui-control-surface: #f7f8fa;
+  --ui-control-soft: #f3f4f6;
+  --ui-control-hover: #e8ebef;
+  --ui-control-line: #dce1e7;
+  --ui-control-ink: #273342;
+  --ui-control-muted: #768292;
+}
+:is([data-theme="dark"], .dark)
+  :is(
+    .ui-select-trigger,
+    .ui-select-content,
+    .ui-picker-popover,
+    .ui-picker-button,
+    .ui-picker-input
+  ) {
+  --ui-control-surface: #24272c;
+  --ui-control-soft: #2b3036;
+  --ui-control-hover: #363c44;
+  --ui-control-line: #454c56;
+  --ui-control-ink: #e5e7eb;
+  --ui-control-muted: #a6afb9;
+}
