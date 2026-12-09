@@ -44,4 +44,4 @@ Web 版将命令中的 `desktop` 换为 `web`。如果使用自定义 profile，
 
 运行 `corepack pnpm check` 可执行类型检查、代码检查、测试和双端构建。修改后重启对应的 Harness 宿主以加载新构建。
 
-迁入的生财阅读模块和共享界面来自 Beav，适用 [Beav 非商业许可证](LICENSE-Beav)。原 Harness 插件模板适用 [MIT 许可证](LICENSE)。
+原 Harness 插件模板适用 [MIT 许可证](LICENSE)。
