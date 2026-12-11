@@ -2,7 +2,15 @@ import { createAssistantStore } from "./assistant/store.ts";
 import { createAssistantService } from "./assistant/service.ts";
 import { createAssistantRoutes } from "./assistant/routes.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createKnowledgeTool } from "./knowledge-tool.ts";
 import { API_PATH } from "./plugin.ts";
+import {
+  createFeishuSetup,
+  FEISHU_BOT_LABEL,
+  FEISHU_PRESET,
+  filterFeishuMessage,
+  type FeishuConnector,
+} from "./feishu.ts";
 import type { AssistantLlm, ModelSelection } from "./assistant/service.ts";
 import { createTagPreferenceStore } from "./tag-preferences.ts";
 import { createScysOAuth, SCYS_MCP_URL } from "./oauth.ts";
@@ -18,7 +26,21 @@ import { ScysError, record } from "./contracts.ts";
 import type { RemoteConfig, FeedQuery } from "./contracts.ts";
 import { buildTopicQuery } from "./query.ts";
 import { normalizeMenus, normalizeFeed, normalizeDetail } from "./normalize.ts";
+interface KnowledgeAgent {
+  ctx: {
+    tools: { register(tool: ReturnType<typeof createKnowledgeTool>): () => void };
+  };
+}
 interface HostServices {
+  imConnector: FeishuConnector;
+  agentPresets: {
+    register(definition: {
+      id: string;
+      name: string;
+      plugins: { name: string }[];
+    }): Promise<() => Promise<void>>;
+  };
+  agents: { get(sessionId: string): KnowledgeAgent | undefined };
   profileContext: { dir: string };
   llm: AssistantLlm;
   agentDefaultModel: { currentSelection(): ModelSelection };
@@ -46,6 +68,10 @@ export interface HostContext {
       ) => Promise<void>;
     }): () => void;
   };
+  provide?(name: "scysKnowledge", service: { tool: ReturnType<typeof createKnowledgeTool> }): void;
+  inject?(names: string[], activate: (scope: HostContext) => void): unknown;
+  on?(event: "im/message", callback: typeof filterFeishuMessage, options: { prepend: true }): () => void;
+  on?(event: "agent/disposed", callback: (payload: { agent: KnowledgeAgent }) => void): () => void;
   effect(effect: () => () => void | Promise<void>, label?: string): unknown;
 }
 type Client = ReturnType<typeof createScysClient>;
@@ -200,6 +226,19 @@ export function createScysHost(
     }
     return abortable(opening, signal);
   }
+  async function trackMcpError(error: ReturnType<typeof publicError>, signal: AbortSignal) {
+    if (signal.aborted) return;
+    if (["AUTH_REQUIRED", "AUTH_FAILED", "FORBIDDEN", "CONNECTION_FAILED", "TIMEOUT"].includes(error.code)) {
+      const old = client;
+      client = undefined;
+      opening = undefined;
+      connectionState = "error";
+      failure = error;
+      await old?.close().catch(() => {});
+    }
+    if (error.code === "MCP_RATE_LIMITED" && error.retryAfterSeconds !== undefined)
+      blockedUntil = Date.now() + error.retryAfterSeconds * 1000;
+  }
   async function status() {
     await mutation;
     const config = await store.read();
@@ -219,6 +258,59 @@ export function createScysHost(
   return {
     apply(ctx: HostContext) {
       const lifetime = new AbortController();
+      const knowledgeSessions = new Map<KnowledgeAgent, () => void>();
+      const knowledgeTool = createKnowledgeTool(async (name, args, signal) => {
+        const activeSignal = AbortSignal.any([
+          signal,
+          lifetime.signal,
+          generation.signal,
+          AbortSignal.timeout(45_000),
+        ]);
+        try {
+          const active = await getClient(activeSignal);
+          return await active.call(name, args, activeSignal);
+        } catch (error) {
+          await trackMcpError(publicError(error), activeSignal);
+          throw error;
+        }
+      });
+      ctx.provide?.("scysKnowledge", { tool: knowledgeTool });
+      let presetReady: Promise<boolean> | undefined;
+      ctx.inject?.(["imConnector", "agentPresets"], (scope) => {
+        const presets = scope.get("agentPresets");
+        if (!presets) return;
+        const registration = presets.register({
+          id: FEISHU_PRESET,
+          name: FEISHU_BOT_LABEL + "（飞书）",
+          plugins: [{ name: "dsh-scys-workbench/feishu-agent" }],
+        });
+        presetReady = registration.then(() => true, () => false);
+        scope.effect(() => async () => {
+          presetReady = undefined;
+          const unregister = await registration.catch(() => undefined);
+          await unregister?.();
+        });
+      });
+      ctx.on?.("im/message", filterFeishuMessage, { prepend: true });
+      const feishu = createFeishuSetup({
+        cwd: root,
+        getConnector: () => ctx.get?.("imConnector"),
+        getModel: async () => {
+          if (!(await presetReady))
+            throw new ScysError("FEISHU_PRESET_UNAVAILABLE", "当前 Harness 无法加载生财飞书预设", 409);
+          return ctx.get("agentDefaultModel")?.currentSelection();
+        },
+        isConfigured: async () => !!(await store.read()),
+      });
+      ctx.effect(() => () => feishu.close(), "scys: cancel Feishu setup");
+      ctx.on?.("agent/disposed", ({ agent }) => {
+        knowledgeSessions.get(agent)?.();
+        knowledgeSessions.delete(agent);
+      });
+      ctx.effect(() => () => {
+        for (const dispose of knowledgeSessions.values()) dispose();
+        knowledgeSessions.clear();
+      }, "scys: close knowledge sessions");
       const assistantStore = createAssistantStore(root);
       const assistant = createAssistantService({
         store: assistantStore,
@@ -302,6 +394,33 @@ export function createScysHost(
                       lifetime.signal,
                     ]),
                   );
+                  return;
+                }
+                if (path === "/feishu/check" && method === "GET") {
+                  json(res, 200, await feishu.check(signal));
+                  return;
+                }
+                if (path === "/feishu") {
+                  if (method === "GET") json(res, 200, feishu.status());
+                  else if (method === "POST") json(res, 202, await feishu.start());
+                  else if (method === "DELETE") json(res, 200, await feishu.cancel());
+                  else json(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "不支持此操作" } });
+                  return;
+                }
+                if (path === "/knowledge-session" && method === "POST") {
+                  const { sessionId } = record(await body(req));
+                  if (typeof sessionId !== "string" || !/^[\w-]{1,128}$/.test(sessionId))
+                    throw new ScysError("INVALID_QUERY", "会话标识无效");
+                  const agent = ctx.get?.("agents")?.get(sessionId);
+                  if (!agent)
+                    throw new ScysError("SESSION_UNAVAILABLE", "无法为此会话启用生财知识库", 409);
+                  if (!(await store.read()))
+                    throw new ScysError("NOT_CONFIGURED", "请先连接生财账号", 409);
+                  signal.throwIfAborted();
+                  lifetime.signal.throwIfAborted();
+                  if (!knowledgeSessions.has(agent))
+                    knowledgeSessions.set(agent, agent.ctx.tools.register(knowledgeTool));
+                  json(res, 200, { enabled: true });
                   return;
                 }
                 if (path === "/tag-preferences" && method === "GET") {
@@ -401,28 +520,7 @@ export function createScysHost(
                 json(res, 200, data);
               } catch (e) {
                 const error = publicError(e);
-                if (
-                  !signal.aborted &&
-                  [
-                    "AUTH_REQUIRED",
-                    "AUTH_FAILED",
-                    "FORBIDDEN",
-                    "CONNECTION_FAILED",
-                    "TIMEOUT",
-                  ].includes(error.code)
-                ) {
-                  const old = client;
-                  client = undefined;
-                  opening = undefined;
-                  connectionState = "error";
-                  failure = error;
-                  await old?.close().catch(() => {});
-                }
-                if (
-                  error.code === "MCP_RATE_LIMITED" &&
-                  error.retryAfterSeconds !== undefined
-                )
-                  blockedUntil = Date.now() + error.retryAfterSeconds * 1000;
+                await trackMcpError(error, signal);
                 json(
                   res,
                   e instanceof ScysError

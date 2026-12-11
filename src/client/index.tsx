@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { MessageCircle, Sparkles } from "lucide-react";
 import "./shared/assistant/assistant.css";
 import { PLUGIN_ID, PLUGIN_TITLE } from "../plugin.ts";
 import { AssistantSplitView } from "./assistant/split-view.tsx";
@@ -19,6 +19,13 @@ import {
   type PostRef,
 } from "./browsing-state.ts";
 import type { AssistantContext } from "../assistant/contracts.ts";
+import { KnowledgeComposer } from "./knowledge-composer.tsx";
+import {
+  submitKnowledgeQuestion,
+  type KnowledgeSessions,
+} from "./knowledge-chat.ts";
+import type { FeishuStatus } from "../feishu.ts";
+import { FeishuDialog, isFeishuOnline } from "./feishu-dialog.tsx";
 import { Feed } from "./feed.tsx";
 import { Settings } from "./settings.tsx";
 import { Reader } from "./reader.tsx";
@@ -32,6 +39,8 @@ export function ScysPage({
     account?: { id: string };
     active?: boolean;
     navigate?: (path: string) => void;
+    knowledgeSessions?: KnowledgeSessions;
+    openSession?: (sessionId: string) => void;
   };
 } = {}) {
   const [restored] = React.useState(readBrowsingState);
@@ -39,6 +48,8 @@ export function ScysPage({
     [status, setStatus] = React.useState<Status | null>(null),
     [error, setError] = React.useState(""),
     [settings, setSettings] = React.useState(false),
+    [feishuOpen, setFeishuOpen] = React.useState(false),
+    [feishuStatus, setFeishuStatus] = React.useState<FeishuStatus>(),
     [version, setVersion] = React.useState(0),
     [post, setPost] = React.useState<Post | PostRef | null>(restored.article),
     [search, setSearch] = React.useState("");
@@ -171,7 +182,27 @@ export function ScysPage({
   React.useEffect(() => {
     setSearch(feed.query.keyword ?? "");
   }, [feed.query.keyword]);
+  const feishuButton = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (feishuOpen || context?.active === false) return;
+    const abort = new AbortController();
+    let timeout: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const state = await api.feishuStatus(abort.signal);
+        if (!abort.signal.aborted) setFeishuStatus(state);
+      } catch {
+        if (!abort.signal.aborted) setFeishuStatus(undefined);
+      } finally {
+        if (!abort.signal.aborted) timeout = setTimeout(refresh, 30_000);
+      }
+    }
+    void refresh();
+    return () => { abort.abort(); clearTimeout(timeout); };
+  }, [api, context?.active, feishuOpen]);
+  const feishuOnline = isFeishuOnline(feishuStatus);
   const authorization = useAuthorization(api, configured, context);
+  const knowledgeSessions = context?.knowledgeSessions;
   return (
     <div className="scys-app">
       <style>{workbenchStyles}</style>
@@ -180,8 +211,20 @@ export function ScysPage({
         className={"scys-header" + (status?.configured ? " has-search" : "")}
       >
         <div className="scys-heading">
-          <Brand />
+          <Brand size={28} />
           <h1>{PLUGIN_TITLE}</h1>
+          <span
+            className={
+              "scys-connection " +
+              (status?.configured && !error && !feed.error ? "is-ready" : "")
+            }
+          >
+            {status?.configured
+              ? feed.error
+                ? "连接需检查"
+                : "官方 MCP"
+              : "未连接"}
+          </span>
         </div>
         <div className="scys-header-actions">
           {status?.configured && feed.error && (
@@ -218,18 +261,6 @@ export function ScysPage({
               </button>
             </form>
           )}
-          <span
-            className={
-              "scys-connection " +
-              (status?.configured && !error && !feed.error ? "is-ready" : "")
-            }
-          >
-            {status?.configured
-              ? feed.error
-                ? "连接需检查"
-                : "官方 MCP"
-              : "未连接"}
-          </span>
           <button
             data-scys-assistant
             className="scys-ai-toggle"
@@ -244,13 +275,28 @@ export function ScysPage({
             <span>AI 助手</span>
           </button>
           <button
+            ref={feishuButton}
+            className="scys-ai-toggle scys-feishu-toggle"
+            type="button"
+            aria-label={feishuOnline ? "飞书助手，已连接" : "飞书助手"}
+            aria-haspopup="dialog"
+            aria-expanded={feishuOpen}
+            title={feishuOnline ? "飞书助手，已连接" : "飞书助手"}
+            data-online={feishuOnline}
+            onClick={() => setFeishuOpen(true)}
+          >
+            <MessageCircle size={18} aria-hidden />
+            <span>飞书助手</span>
+            {feishuOnline && <i className="scys-feishu-online-dot" aria-hidden />}
+          </button>
+          <button
             data-scys-settings
             className="scys-icon-button"
             aria-label="连接设置"
             title="连接设置"
             onClick={() => setSettings(true)}
           >
-            <Icon name="settings" size={21} />
+            <Icon name="settings" size={18} />
           </button>
         </div>
       </header>
@@ -339,7 +385,27 @@ export function ScysPage({
             </>
           )}
         </div>
+        <KnowledgeComposer
+          connected={!!status?.configured}
+          submit={
+            knowledgeSessions
+              ? (question) =>
+                  submitKnowledgeQuestion(knowledgeSessions, api.enableKnowledge, question)
+              : undefined
+          }
+          open={context?.openSession}
+        />
       </AssistantSplitView>
+      {feishuOpen && (
+        <FeishuDialog
+          api={api}
+          connected={!!status?.configured}
+          state={feishuStatus}
+          setState={setFeishuStatus}
+          close={() => setFeishuOpen(false)}
+          restoreFocus={() => feishuButton.current?.focus()}
+        />
+      )}
       {settings && (
         <Settings
           authorizing={authorization.phase !== "idle"}
@@ -367,19 +433,36 @@ interface Slots {
     component: React.ComponentType,
   ): () => void;
 }
-export function apply(ctx: { slots: Slots }) {
+interface ClientServices {
+  sessions: KnowledgeSessions;
+  uiWorkspace: { openSession(sessionId: string): void };
+}
+export function apply(ctx: {
+  slots: Slots;
+  get<K extends keyof ClientServices>(name: K): ClientServices[K] | undefined;
+}) {
   const desktop = location.protocol === "dsh-app:";
-  const context: AuthorizationContext | undefined = desktop
-    ? {
-        openExternal: async (url) => {
-          window.open(url, "_blank", "noopener,noreferrer");
-        },
-      }
-    : undefined;
+  function Workbench() {
+    const sessions = ctx.get("sessions");
+    const workspace = ctx.get("uiWorkspace");
+    return (
+      <ScysPage
+        context={{
+          openExternal: desktop
+            ? async (url) => { window.open(url, "_blank", "noopener,noreferrer"); }
+            : undefined,
+          knowledgeSessions: sessions,
+          openSession: workspace
+            ? (sessionId) => workspace.openSession(sessionId)
+            : undefined,
+        }}
+      />
+    );
+  }
   ctx.slots.inject("main", () =>
     ctx.slots.register(
       { name: "main", key: PLUGIN_ID, label: PLUGIN_TITLE },
-      () => <ScysPage context={context} />,
+      Workbench,
     ),
   );
   ctx.slots.inject("sidebar.panellist", () =>

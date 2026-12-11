@@ -8,6 +8,8 @@ import { createScysHost } from "../src/host.ts";
 async function fixture(t, { reject = false, legacy = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "scys-host-"));
   const disposers = [];
+  const tools = new Map();
+  const invocations = [];
   let handler,
     closed = 0,
     calls = 0;
@@ -16,17 +18,39 @@ async function fixture(t, { reject = false, legacy = false } = {}) {
     close: async () => {
       closed++;
     },
-    call: async (name) => {
+    call: async (name, args) => {
       calls++;
+      invocations.push({ name, args });
       if (name === "listMenu") return [{ menuId: "12", menuName: "AI" }];
-      return { items: [], total: 0 };
+      const post = {
+        detailUrl: "https://scys.com/topic/1",
+        topicDTO: {
+          entityId: "9007199254740993123",
+          entityType: "forum_topic",
+          title: "选题案例",
+          articleContent: "案例正文",
+        },
+      };
+      if (name === "topicDetail") return post;
+      return { items: args.keyword ? [post] : [], total: args.keyword ? 1 : 0 };
     },
   }));
   const owner = {
     principal: { kind: "owner" },
     signal: new AbortController().signal,
   };
+  const agent = {
+    ctx: { tools: {
+      register(tool) {
+        tools.set(tool.name, tool);
+        return () => tools.delete(tool.name);
+      },
+    } },
+  };
   service.apply({
+    get: (key) => key === "agents" ? {
+      get: (id) => id === "owner-session" ? agent : undefined,
+    } : undefined,
     connection: {
       admit(request) {
         if (!legacy) return { rejection: 401 };
@@ -63,6 +87,8 @@ async function fixture(t, { reject = false, legacy = false } = {}) {
   return {
     service,
     disposers,
+    tools,
+    invocations,
     get closed() {
       return closed;
     },
@@ -81,6 +107,10 @@ test("host rejects unauthenticated calls before exposing status", async (t) => {
   const f = await fixture(t, { reject: true });
   assert.equal((await f.request("/status")).status, 401);
   assert.equal(f.calls, 0);
+  assert.equal((await f.request("/knowledge-session", "POST", {
+    sessionId: "owner-session",
+  })).status, 401);
+  assert.equal(f.tools.size, 0);
 });
 test("legacy WebServer relies on Connection to admit and authorize the owner", async (t) => {
   const legacy = await fixture(t, { legacy: true });
@@ -237,4 +267,48 @@ test("tag preferences work offline through authenticated Host and preserve confl
     ).status,
     400,
   );
+});
+
+test("the native knowledge tool uses the workbench MCP and returns citeable posts", async (t) => {
+  const f = await fixture(t);
+  assert.equal((await f.request("/config", "PUT", {
+    config: { url: "https://scys.com/mcp" },
+  })).status, 200);
+  assert.equal(f.tools.size, 0);
+  assert.equal((await f.request("/knowledge-session", "POST", {
+    sessionId: "missing-session",
+  })).status, 409);
+  assert.equal((await f.request("/knowledge-session", "POST", {
+    sessionId: "owner-session",
+  })).status, 200);
+  const definition = f.tools.get("scys_knowledge");
+  assert.ok(definition);
+  const exec = { signal: new AbortController().signal };
+  const result = await definition.execute({ keyword: "选题", entityType: "xq_topic", entityId: "" }, exec);
+  assert.equal(result.items[0].title, "选题案例");
+  assert.equal(result.items[0].url, "https://scys.com/topic/1");
+  assert.equal(result.items[0].entityId, "9007199254740993123");
+  assert.equal(f.invocations.at(-1).args.keyword, "选题");
+  const detail = await definition.execute({
+    keyword: "", entityType: "forum_topic", entityId: result.items[0].entityId,
+  }, exec);
+  assert.equal(detail.items[0].body, "案例正文");
+  assert.equal(f.invocations.at(-1).name, "topicDetail");
+  await definition.execute({
+    keyword: "今天有什么精华帖", entityType: "xq_topic", entityId: "",
+  }, exec);
+  const { args } = f.invocations.at(-1);
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+  const start = Date.parse(today + "T00:00:00+08:00") / 1_000;
+  assert.equal(args.isDigested, true);
+  assert.equal(args.orderBy, "gmt_digested");
+  assert.equal(args.gmtCreateStart, start);
+  assert.equal(args.gmtCreateEnd, start + 86_399);
+  assert.equal(args.keyword, undefined);
+  const calls = f.calls;
+  const invalid = await definition.execute({ entityType: "wrong", entityId: "1" }, exec);
+  assert.equal(invalid.error.code, "INVALID_QUERY");
+  assert.equal(f.calls, calls);
 });

@@ -9,6 +9,9 @@ export const inject = {
   connection: { required: true },
   profileContext: { required: false },
   llm: { required: false },
+  agents: { required: false },
+  imConnector: { required: false },
+  agentPresets: { required: false },
   agentDefaultModel: { required: false },
 };
 

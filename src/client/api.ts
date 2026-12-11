@@ -1,3 +1,4 @@
+import type { FeishuReadiness, FeishuStatus } from "../feishu.ts";
 import { API_PATH } from "../plugin.ts";
 import type { PostRef } from "./browsing-state.ts";
 import { parseTagPreferences } from "../tags.ts";
@@ -53,6 +54,13 @@ export function createApi(request: typeof fetch = (...args) => fetch(...args)) {
     return data;
   }
   return {
+    feishuStatus: (signal?: AbortSignal) =>
+      call<FeishuStatus>("/feishu", "GET", undefined, signal),
+    checkFeishu: () => call<FeishuReadiness>("/feishu/check"),
+    startFeishu: () => call<FeishuStatus>("/feishu", "POST"),
+    cancelFeishu: () => call<FeishuStatus>("/feishu", "DELETE"),
+    enableKnowledge: (sessionId: string) =>
+      call<{ enabled: true }>("/knowledge-session", "POST", { sessionId }),
     tagPreferences: (signal?: AbortSignal) =>
       call<TagPreferences>("/tag-preferences", "GET", undefined, signal).then(
         parseTagPreferences,

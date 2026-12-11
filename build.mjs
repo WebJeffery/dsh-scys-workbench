@@ -6,8 +6,8 @@ const { name } = JSON.parse(
 );
 await mkdir("lib", { recursive: true });
 await build({
-  entryPoints: ["src/index.ts"],
-  outfile: "lib/index.js",
+  entryPoints: ["src/index.ts", "src/feishu-agent.ts"],
+  outdir: "lib",
   bundle: true,
   packages: "external",
   format: "esm",
