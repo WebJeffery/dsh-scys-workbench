@@ -111,6 +111,14 @@ export function ScysPage({
     setPost(null);
   }
 
+  function returnHome() {
+    positions.current.listScroll = 0;
+    returnToList();
+    setSearch("");
+    feed.clear();
+    scroll.current?.scrollTo(0, 0);
+  }
+
   const viewContext = React.useMemo<AssistantContext>(() => {
     if (!post) return feedContext(feed.page.items, feed.query);
     if (detail) return articleContext(detail);
@@ -211,8 +219,17 @@ export function ScysPage({
         className={"scys-header" + (status?.configured ? " has-search" : "")}
       >
         <div className="scys-heading">
-          <Brand size={28} />
-          <h1>{PLUGIN_TITLE}</h1>
+          <h1>
+            <button
+              className="scys-home-button"
+              type="button"
+              aria-label={`返回${PLUGIN_TITLE}首页`}
+              onClick={returnHome}
+            >
+              <Brand size={28} />
+              <span className="scys-home-title">{PLUGIN_TITLE}</span>
+            </button>
+          </h1>
           <span
             className={
               "scys-connection " +
@@ -317,7 +334,7 @@ export function ScysPage({
         }
       >
         <div
-          className="scys-content"
+          className={post ? "scys-content is-reading" : "scys-content"}
           ref={scroll}
           onScroll={(event) => {
             if (needsScroll.current) return;
@@ -377,6 +394,7 @@ export function ScysPage({
                 <Reader
                   api={api}
                   post={post}
+                  viewport={scroll}
                   onDetail={setDetail}
                   onAssist={(p) => void assistant.openForPost(p)}
                   onBack={returnToList}

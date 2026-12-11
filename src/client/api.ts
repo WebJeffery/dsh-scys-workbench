@@ -1,3 +1,4 @@
+import type { CommentPage, CommentSort } from "../contracts.ts";
 import type { FeishuReadiness, FeishuStatus } from "../feishu.ts";
 import { API_PATH } from "../plugin.ts";
 import type { PostRef } from "./browsing-state.ts";
@@ -92,6 +93,20 @@ export function createApi(request: typeof fetch = (...args) => fetch(...args)) {
         "/topics",
         "POST",
         query,
+        signal,
+      ),
+    comments: ({ entityId, entityType }: PostRef, page: number, sort: CommentSort, signal?: AbortSignal) =>
+      call<CommentPage>(
+        "/topics/comments?" + new URLSearchParams({ entityId, entityType, page: String(page), sort: String(sort) }),
+        "GET",
+        undefined,
+        signal,
+      ),
+    document: ({ entityId, entityType }: PostRef, signal: AbortSignal) =>
+      call<{ xml: string | null }>(
+        "/topics/document?" + new URLSearchParams({ entityId, entityType }),
+        "GET",
+        undefined,
         signal,
       ),
     detail: (post: PostRef, signal?: AbortSignal) =>

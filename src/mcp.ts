@@ -3,7 +3,8 @@ import type { AuthProvider } from "@earendil-works/pi-mcp";
 import { McpClient, StreamableHttpTransport } from "@earendil-works/pi-mcp";
 import { ScysError, record } from "./contracts.ts";
 import type { RemoteConfig } from "./contracts.ts";
-const tools = ["listMenu", "searchTopic", "topicDetail"] as const;
+const requiredTools = ["listMenu", "searchTopic", "topicDetail"] as const;
+const tools = [...requiredTools, "pageTopicComment"] as const;
 type ToolName = (typeof tools)[number];
 export function createScysClient(
   config: RemoteConfig,
@@ -22,6 +23,7 @@ export function createScysClient(
     maxMessageBytes: 8_000_000,
     fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
   });
+  let available = new Set<string>();
   let connected = false,
     closed = false,
     connecting: Promise<void> | undefined;
@@ -41,9 +43,9 @@ export function createScysClient(
       if (!connecting)
         connecting = (async () => {
           await client.connect(transport);
-          const available = await client.listTools();
-          for (const name of tools)
-            if (!available.some((t) => t.name === name))
+          available = new Set((await client.listTools()).map((tool) => tool.name));
+          for (const name of requiredTools)
+            if (!available.has(name))
               throw new ScysError(
                 "MISSING_TOOLS",
                 "此 MCP 服务缺少生财帖子查询工具",
@@ -70,6 +72,8 @@ export function createScysClient(
       throw new ScysError("INVALID_TOOL", "不支持此操作");
     if (!connected || closed)
       throw new ScysError("NOT_CONNECTED", "请先检测连接", 409);
+    if (!available.has(name))
+      throw new ScysError("MISSING_TOOLS", "当前 MCP 服务未提供评论读取工具", 409);
     const result = await client
       .callTool(name, args, { signal, timeoutMs: 30_000 })
       .catch((e) => {

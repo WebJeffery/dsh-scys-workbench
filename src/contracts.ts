@@ -19,6 +19,7 @@ export interface Post {
   entityType: string;
   title: string;
   body: string;
+  documentUrl?: string;
   author: { name: string; avatar: string | null };
   createdAt: number | null;
   digested: boolean;
@@ -31,6 +32,23 @@ export interface Post {
     favorites: number | null;
   };
   url: string | null;
+}
+export const TOPIC_COMMENT_PAGE_SIZE = 20;
+export const TOPIC_COMMENT_MAX_PAGES = 10_000 / TOPIC_COMMENT_PAGE_SIZE;
+export type CommentSort = 1 | 2 | 3;
+export interface PostComment {
+  id: string;
+  author: string;
+  avatar: string | null;
+  isAuthor: boolean;
+  replyTo: string;
+  body: string;
+  createdAt: number | null;
+  likes: number | null;
+}
+export interface CommentPage {
+  total: number;
+  items: (PostComment & { replies: PostComment[]; repliesCount: number })[];
 }
 export interface FeedPage {
   items: Post[];

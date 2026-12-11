@@ -1,3 +1,4 @@
+import { readFeishuDocument, type ReadFeishuDocument } from "./feishu-document.ts";
 import { createAssistantStore } from "./assistant/store.ts";
 import { createAssistantService } from "./assistant/service.ts";
 import { createAssistantRoutes } from "./assistant/routes.ts";
@@ -22,10 +23,10 @@ import {
   publicError,
   publicEndpoint,
 } from "./config.ts";
-import { ScysError, record } from "./contracts.ts";
+import { ScysError, record, TOPIC_COMMENT_MAX_PAGES, TOPIC_COMMENT_PAGE_SIZE } from "./contracts.ts";
 import type { RemoteConfig, FeedQuery } from "./contracts.ts";
 import { buildTopicQuery } from "./query.ts";
-import { normalizeMenus, normalizeFeed, normalizeDetail } from "./normalize.ts";
+import { normalizeMenus, normalizeFeed, normalizeDetail, normalizeComments } from "./normalize.ts";
 interface KnowledgeAgent {
   ctx: {
     tools: { register(tool: ReturnType<typeof createKnowledgeTool>): () => void };
@@ -114,6 +115,7 @@ export function createScysHost(
     config: RemoteConfig,
     authProvider?: AuthProvider,
   ) => Client = createScysClient,
+  readDocument: ReadFeishuDocument = readFeishuDocument,
 ) {
   const store = createConfigStore(root),
     tagPreferences = createTagPreferenceStore(root);
@@ -477,7 +479,15 @@ export function createScysHost(
                     ? buildTopicQuery((await body(req)) as FeedQuery)
                     : null;
                 let detailArgs: Record<string, unknown> | null = null;
-                if (path === "/topics/detail" && method === "GET") {
+                const comments = path === "/topics/comments" && method === "GET";
+                const document = path === "/topics/document" && method === "GET";
+                const pageIndex = Number(url.searchParams.get("page") ?? "1");
+                const commentSort = Number(url.searchParams.get("sort") ?? "3");
+                if (comments && ![1, 2, 3].includes(commentSort))
+                  throw new ScysError("INVALID_QUERY", "评论排序无效");
+                if (comments && (!Number.isSafeInteger(pageIndex) || pageIndex < 1 || pageIndex > TOPIC_COMMENT_MAX_PAGES))
+                  throw new ScysError("INVALID_QUERY", "评论页码无效");
+                if (comments || document || (path === "/topics/detail" && method === "GET")) {
                   const entityId = url.searchParams.get("entityId"),
                     entityType = url.searchParams.get("entityType");
                   if (
@@ -508,10 +518,19 @@ export function createScysHost(
                     ),
                     effectiveRange: query.effectiveRange,
                   };
-                else if (detailArgs)
-                  data = normalizeDetail(
-                    await active.call("topicDetail", detailArgs, signal),
-                  );
+                else if (detailArgs && comments)
+                  data = normalizeComments(await active.call("pageTopicComment", {
+                    ...detailArgs,
+                    pageIndex,
+                    commentPageSize: TOPIC_COMMENT_PAGE_SIZE,
+                    sortType: commentSort,
+                  }, signal));
+                else if (detailArgs) {
+                  const detail = normalizeDetail(await active.call("topicDetail", detailArgs, signal));
+                  data = document
+                    ? { xml: detail.documentUrl ? await readDocument(detail.documentUrl, signal) : null }
+                    : detail;
+                }
                 else
                   data = normalizeMenus(
                     await active.call("listMenu", {}, signal),

@@ -1,5 +1,6 @@
+import { findFeishuDocument } from "./feishu-document.ts";
 import { record, text, safeUrl, ScysError } from "./contracts.ts";
-import type { Post, FeedPage, Menu } from "./contracts.ts";
+import type { CommentPage, PostComment, Post, FeedPage, Menu } from "./contracts.ts";
 function id(v: unknown): string {
   if (typeof v === "string" && /^\d+$/.test(v)) return v;
   if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0)
@@ -31,6 +32,9 @@ export function normalizeDetail(raw: unknown): Post {
     t = record(r.topicDTO),
     u = record(r.topicUserDTO);
   const entityType = text(t.entityType);
+  const mainBody = text(t.articleContent);
+  const mergedBody = text(t.articleContentContainFeishuDoc);
+  const documentUrl = mergedBody.trim() ? findFeishuDocument(mainBody) : undefined;
   if (!["xq_topic", "forum_topic"].includes(entityType))
     throw new ScysError("INVALID_RESPONSE", "帖子类型无效", 502);
   const images =
@@ -43,9 +47,8 @@ export function normalizeDetail(raw: unknown): Post {
     entityId: id(t.entityId),
     entityType,
     title: text(t.showTitle ?? t.title),
-    body: text(t.articleContentContainFeishuDoc).trim()
-      ? text(t.articleContentContainFeishuDoc)
-      : text(t.articleContent),
+    body: mergedBody.trim() ? mergedBody : mainBody,
+    ...(documentUrl ? { documentUrl } : {}),
     author: { name: text(u.name) || "圈友", avatar: safeUrl(u.avatar) },
     createdAt: count(t.gmtCreate),
     digested: t.isDigested === true || t.isDigested === 1,
@@ -71,4 +74,40 @@ export function normalizeFeed(raw: unknown): FeedPage {
     total: count(r.total),
     hasNext: r.items.length >= 10,
   };
+}
+
+function normalizeComment(raw: unknown): PostComment {
+  const value = record(raw);
+  return {
+    id: id(value.commentId),
+    author: text(value.userName) || "圈友",
+    avatar: safeUrl(value.userAvatar),
+    isAuthor: value.isAuthor === true || value.isAuthor === 1,
+    replyTo: text(value.replyUserName),
+    body: text(value.content)
+      .replace(/<br\s*\/?\s*>|<\/(?:p|div|li)>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, entity: string) =>
+        ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " })[entity] ?? "",
+      )
+      .trim(),
+    createdAt: count(value.gmtCreate),
+    likes: count(value.likeCount),
+  };
+}
+
+export function normalizeComments(raw: unknown): CommentPage {
+  const page = record(raw);
+  if (!Array.isArray(page.items))
+    throw new ScysError("INVALID_RESPONSE", "评论数据格式无效", 502);
+  const items = page.items.map((entry) => {
+    const value = record(entry);
+    const replies = Array.isArray(value.replies) ? value.replies.map(normalizeComment) : [];
+    return {
+      ...normalizeComment(value),
+      replies,
+      repliesCount: count(value.repliesCount) ?? replies.length,
+    };
+  });
+  return { items, total: count(page.total) ?? items.length };
 }

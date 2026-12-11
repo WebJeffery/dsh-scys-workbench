@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createScysHost } from "../src/host.ts";
-async function fixture(t, { reject = false, legacy = false } = {}) {
+async function fixture(t, { reject = false, legacy = false, documentUrl, readDocument } = {}) {
   const root = await mkdtemp(join(tmpdir(), "scys-host-"));
   const disposers = [];
   const tools = new Map();
@@ -28,13 +28,35 @@ async function fixture(t, { reject = false, legacy = false } = {}) {
           entityId: "9007199254740993123",
           entityType: "forum_topic",
           title: "选题案例",
-          articleContent: "案例正文",
+          articleContent: documentUrl
+            ? `前言\n<e type="web" href="${encodeURIComponent(documentUrl)}" />`
+            : "案例正文",
+          ...(documentUrl ? { articleContentContainFeishuDoc: "合并正文" } : {}),
         },
       };
       if (name === "topicDetail") return post;
+      if (name === "pageTopicComment") return {
+        total: 23,
+        items: args.pageIndex === 1 ? [{
+          commentId: "9007199254740993123",
+          content: "<p>经验分享<br>第二行</p>",
+          userName: "圈友甲",
+          userAvatar: "https://images.example/avatar.png",
+          isAuthor: true,
+          gmtCreate: 1796912517,
+          likeCount: 4,
+          repliesCount: 1,
+          replies: [{
+            commentId: "9007199254740993124",
+            content: "收到",
+            userName: "圈友乙",
+            replyUserName: "圈友甲",
+          }],
+        }] : [],
+      };
       return { items: args.keyword ? [post] : [], total: args.keyword ? 1 : 0 };
     },
-  }));
+  }), readDocument);
   const owner = {
     principal: { kind: "owner" },
     signal: new AbortController().signal,
@@ -311,4 +333,52 @@ test("the native knowledge tool uses the workbench MCP and returns citeable post
   const invalid = await definition.execute({ entityType: "wrong", entityId: "1" }, exec);
   assert.equal(invalid.error.code, "INVALID_QUERY");
   assert.equal(f.calls, calls);
+});
+
+test("the read-only comments route pages official comments and preserves nested replies", async (t) => {
+  const f = await fixture(t);
+  const path = "/topics/comments?entityType=xq_topic&entityId=22258152155454881";
+  assert.equal((await f.request(path + "&page=501")).status, 400);
+  assert.equal(f.calls, 0);
+  await f.request("/config", "PUT", { config: { url: "https://scys.com/mcp" } });
+  const response = await f.request(path);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.total, 23);
+  assert.equal(result.items[0].id, "9007199254740993123");
+  assert.equal(result.items[0].body, "经验分享\n第二行");
+  assert.equal(result.items[0].replies[0].replyTo, "圈友甲");
+  assert.equal(result.items[0].avatar, "https://images.example/avatar.png");
+  assert.equal(result.items[0].isAuthor, true);
+  assert.deepEqual(f.invocations.at(-1), {
+    name: "pageTopicComment",
+    args: {
+      entityType: "xq_topic", entityId: "22258152155454881",
+      pageIndex: 1, commentPageSize: 20, sortType: 3,
+    },
+  });
+  const next = await f.request(path + "&page=2&sort=2");
+  assert.equal(next.status, 200);
+  assert.equal(f.invocations.at(-1).args.pageIndex, 2);
+  assert.equal(f.invocations.at(-1).args.sortType, 2);
+  assert.equal((await f.request(path + "&sort=4")).status, 400);
+});
+
+test("the optional formatted reader only reads the authorized topic's linked Feishu document", async (t) => {
+  const url = "https://workspace.feishu.cn/docx/AaBcDe01";
+  const reads = [];
+  const f = await fixture(t, { documentUrl: url, readDocument: async (target) => {
+    reads.push(target);
+    return "<callout><p>有格式的正文</p></callout>";
+  } });
+  await f.request("/config", "PUT", { config: { url: "https://scys.com/mcp" } });
+  const identity = "?entityType=forum_topic&entityId=9007199254740993123";
+  const detail = await (await f.request("/topics/detail" + identity)).json();
+  assert.equal(detail.documentUrl, url);
+  assert.equal(detail.body, "合并正文");
+  assert.deepEqual(reads, []);
+  const rich = await f.request("/topics/document" + identity + "&url=https://example.com/docx/Another");
+  assert.equal(rich.status, 200);
+  assert.deepEqual(await rich.json(), { xml: "<callout><p>有格式的正文</p></callout>" });
+  assert.deepEqual(reads, [url]);
 });
