@@ -1,15 +1,19 @@
 import { record, type FeedQuery, type Post } from "../contracts.ts";
 import { PLUGIN_ID } from "../plugin.ts";
-import { buildTopicQuery } from "../query.ts";
+import { buildTopicQuery, parseAuthorRef } from "../query.ts";
 
 const storageKey = `${PLUGIN_ID}:browsing-state`;
 export type PostRef = Pick<Post, "entityId" | "entityType">;
 
-interface BrowsingState {
+export interface BrowsingView {
   query?: FeedQuery;
   article: PostRef | null;
   listScroll: number;
   articleScroll: number;
+}
+
+interface BrowsingState extends BrowsingView {
+  origin?: BrowsingView;
 }
 
 const initialState: BrowsingState = {
@@ -18,36 +22,32 @@ const initialState: BrowsingState = {
   articleScroll: 0,
 };
 
+const queryFields = [
+  "source",
+  "folderId",
+  "kind",
+  "keyword",
+  "menuId",
+  "tagIds",
+  "startDate",
+  "endDate",
+  "orderBy",
+  "pageIndex",
+] as const satisfies readonly (keyof FeedQuery)[];
+
 function queryState(input: unknown): FeedQuery | undefined {
   const fields = record(input);
   if (fields !== input) return undefined;
-  const {
-    source,
-    kind,
-    keyword,
-    menuId,
-    tagIds,
-    startDate,
-    endDate,
-    orderBy,
-    pageIndex,
-  } = fields as FeedQuery;
-  const query = {
-    source,
-    kind,
-    keyword,
-    menuId,
-    tagIds,
-    startDate,
-    endDate,
-    orderBy,
-    pageIndex,
-  };
   try {
-    buildTopicQuery(query);
-    return Object.fromEntries(
-      Object.entries(query).filter(([, value]) => value !== undefined),
+    const query: FeedQuery = Object.fromEntries(
+      queryFields
+        .filter((key) => fields[key] !== undefined)
+        .map((key) => [key, fields[key]]),
     );
+    if (fields.author !== undefined)
+      query.author = parseAuthorRef(fields.author);
+    buildTopicQuery(query);
+    return query;
   } catch {
     return undefined;
   }
@@ -70,12 +70,20 @@ function scrollOffset(value: unknown): number {
     : 0;
 }
 
+function view(input: unknown): BrowsingView {
+  const data = record(input);
+  return {
+    query: queryState(data.query),
+    article: postRef(data.article),
+    listScroll: scrollOffset(data.listScroll),
+    articleScroll: scrollOffset(data.articleScroll),
+  };
+}
+
 export function serializeBrowsingState(state: BrowsingState): string {
   return JSON.stringify({
-    query: state.query,
-    article: postRef(state.article),
-    listScroll: state.listScroll,
-    articleScroll: state.articleScroll,
+    ...view(state),
+    origin: state.origin && view(state.origin),
     version: 1,
   });
 }
@@ -84,12 +92,11 @@ export function parseBrowsingState(raw: string): BrowsingState | undefined {
   try {
     const data = record(JSON.parse(raw));
     if (data.version !== 1) return undefined;
-    return {
-      query: queryState(data.query),
-      article: postRef(data.article),
-      listScroll: scrollOffset(data.listScroll),
-      articleScroll: scrollOffset(data.articleScroll),
-    };
+    const current = view(data);
+    const origin = view(data.origin);
+    return current.query?.author && origin.query && !origin.query.author
+      ? { ...current, origin }
+      : current;
   } catch {
     return undefined;
   }

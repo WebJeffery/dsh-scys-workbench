@@ -22,6 +22,16 @@ async function fixture(t, { reject = false, legacy = false, documentUrl, readDoc
       calls++;
       invocations.push({ name, args });
       if (name === "listMenu") return [{ menuId: "12", menuName: "AI" }];
+      if (name === "listMyFavoriteFolders") return { items: [{
+        id: "9007199254740993999", folderName: "我的收藏", favoriteCount: 3, isDefault: 1,
+      }] };
+      if (name === "getMyTopicFavoriteFolders") return { favorited: true, folderIds: ["9007199254740993999"] };
+      if (name === "addFavorite" || name === "moveFavorite") return { value: true };
+      if (name === "getProfileInfo") return {
+        userName: "作者", xqGroupNumber: "123", avatar: "javascript:alert(1)",
+        province: "辽宁省", city: "沈阳市", gender: "男", introduction: " 简介 ",
+        followCount: 0, followerCount: 68, totalLikeAndCoinCount: 821, followStatus: 2,
+      };
       const post = {
         detailUrl: "https://scys.com/topic/1",
         topicDTO: {
@@ -33,6 +43,9 @@ async function fixture(t, { reject = false, legacy = false, documentUrl, readDoc
             : "案例正文",
           ...(documentUrl ? { articleContentContainFeishuDoc: "合并正文" } : {}),
         },
+      };
+      if (name === "searchTopic" && args.isFavorite) return {
+        items: [{ ...post, topicDTO: { ...post.topicDTO, isFavorite: true } }], total: 1,
       };
       if (name === "topicDetail") return post;
       if (name === "pageTopicComment") return {
@@ -381,4 +394,90 @@ test("the optional formatted reader only reads the authorized topic's linked Fei
   assert.equal(rich.status, 200);
   assert.deepEqual(await rich.json(), { xml: "<callout><p>有格式的正文</p></callout>" });
   assert.deepEqual(reads, [url]);
+});
+
+test("owner can read an author's profile and search only that author's posts", async (t) => {
+  const f = await fixture(t);
+  for (const invalid of [{}, { userId: "4" }, { unionUserId: "0" }, { xqGroupNumber: "123", unionUserId: "2" }]) {
+    assert.equal((await f.request("/profile", "POST", invalid)).status, 400);
+  }
+  assert.equal(f.calls, 0);
+  await f.request("/config", "PUT", { config: { url: "https://scys.com/mcp" } });
+  for (const author of [{ unionUserId: "9007199254740993123" }, { xqGroupNumber: "123" }]) {
+    const profile = await (await f.request("/profile", "POST", { ...author, ignored: 1 })).json();
+    assert.deepEqual(f.invocations.at(-1), { name: "getProfileInfo", args: author });
+    assert.deepEqual(profile, {
+      name: "作者", groupNumber: "123", avatar: null, gender: "男", location: "辽宁省 / 沈阳市",
+      introduction: "简介", following: 0, followers: 68, likesAndCoins: 821, followed: true,
+    });
+    const data = await (await f.request("/topics", "POST", { author, keyword: "案例" })).json();
+    assert.equal(f.invocations.at(-1).name, "searchTopic");
+    assert.equal(f.invocations.at(-1).args.targetUserId, author.unionUserId);
+    assert.equal(f.invocations.at(-1).args.targetXqGroupNumber, author.xqGroupNumber);
+    assert.equal(data.effectiveRange, null);
+    assert.equal(data.items.length, 1);
+  }
+});
+
+test("favorites only call the owner's tools with exact post and folder IDs", async (t) => {
+  const f = await fixture(t);
+  const post = { entityType: "xq_topic", entityId: "9007199254740993123" };
+  const folderId = "9007199254740993999";
+  const save = { ...post, folderId };
+  for (const [route, input] of [
+    ["status", { ...post, entityId: "0" }],
+    ["add", { ...save, folderId: 42 }],
+    ["move", { ...save, keepExistingFolders: "false" }],
+    ["move", save],
+    ["move", { ...save, entityType: "invalid", keepExistingFolders: false }],
+  ]) assert.equal((await f.request("/favorites/" + route, "POST", input)).status, 400);
+  assert.equal(f.calls, 0);
+  await f.request("/config", "PUT", { config: { url: "https://scys.com/mcp" } });
+  const folders = await (await f.request("/favorites/folders")).json();
+  assert.deepEqual(folders, [{ id: folderId, name: "我的收藏", count: 3, isDefault: true }]);
+  const status = await (await f.request("/favorites/status", "POST", { ...post, userId: "7" })).json();
+  assert.deepEqual(status, { favorited: true, folderIds: [folderId] });
+  assert.deepEqual(f.invocations.at(-1), { name: "getMyTopicFavoriteFolders", args: post });
+  const page = await (await f.request("/topics", "POST", { source: "favorites", folderId })).json();
+  assert.equal(page.items[0].favorited, true);
+  assert.equal(f.invocations.at(-1).args.isFavorite, true);
+  assert.ok(!("orderBy" in f.invocations.at(-1).args));
+  assert.equal((await f.request("/favorites/add", "POST", { ...save, userId: "7" })).status, 200);
+  assert.deepEqual(f.invocations.at(-1), { name: "addFavorite", args: save });
+  for (const keepExistingFolders of [false, true]) {
+    assert.equal((await f.request("/favorites/move", "POST", { ...save, keepExistingFolders })).status, 200);
+    assert.deepEqual(f.invocations.at(-1), {
+      name: "moveFavorite", args: { ...post, targetFolderIds: [folderId], keepExistingFolders },
+    });
+  }
+  const anonymous = await fixture(t, { reject: true });
+  assert.equal((await anonymous.request("/favorites/add", "POST", save)).status, 401);
+  assert.equal(anonymous.calls, 0);
+});
+
+test("local follow endpoint only reads the connected identity and never writes to the community", async (t) => {
+  const f = await fixture(t);
+  await f.request("/config", "PUT", { config: { url: "https://scys.com/mcp" } });
+  const state = await (await f.request("/local-follows")).json();
+  assert.deepEqual(state.authors, []);
+  const input = { account: "group-123", following: true, author: { name: "测试作者", ref: { unionUserId: "456" }, avatar: "javascript:invalid" } };
+  const result = await (await f.request("/local-follows", "PUT", input)).json();
+  assert.equal(result.authors[0].avatar, null);
+  assert.equal((await (await f.request("/local-follows")).json()).authors.length, 1);
+  assert.equal((await (await f.request("/local-follows", "PUT", { ...input, following: false })).json()).authors.length, 0);
+  assert.deepEqual(f.invocations, [{ name: "getProfileInfo", args: {} }]);
+  const rejected = await fixture(t, { reject: true });
+  assert.equal((await rejected.request("/local-follows", "PUT", input)).status, 401);
+  assert.equal(rejected.calls, 0);
+});
+
+test("a desktop profile without IM still serves posts and reports Feishu as unavailable", async (t) => {
+  const f = await fixture(t);
+  await f.request("/config", "PUT", { config: { url: "https://scys.com/mcp" } });
+  assert.deepEqual(await (await f.request("/feishu")).json(), { phase: "unavailable" });
+  assert.deepEqual(await (await f.request("/feishu", "POST")).json(), { phase: "unavailable" });
+  const response = await f.request("/topics", "POST", { keyword: "案例" });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).items[0].title, "选题案例");
+  assert.deepEqual(f.invocations.map(item => item.name), ["searchTopic"]);
 });

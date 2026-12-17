@@ -1,5 +1,21 @@
-import { ScysError } from "./contracts.ts";
+import { ScysError, record, type AuthorRef } from "./contracts.ts";
 import type { FeedQuery, EffectiveRange } from "./contracts.ts";
+// The profile tool defaults to the signed-in user if neither ID is passed.
+export function parseAuthorRef(input: unknown): AuthorRef {
+  const { unionUserId, xqGroupNumber } = record(input);
+  const valid = (value: unknown): value is string =>
+    typeof value === "string" && /^[1-9]\d{0,39}$/.test(value);
+  if (valid(unionUserId) && xqGroupNumber === undefined) return { unionUserId };
+  if (valid(xqGroupNumber) && unionUserId === undefined) return { xqGroupNumber };
+  throw new ScysError("INVALID_QUERY", "作者标识无效");
+}
+
+export function favoriteId(input: unknown): string {
+  if (typeof input !== "string" || !/^[1-9]\d{0,39}$/.test(input))
+    throw new ScysError("INVALID_QUERY", "收藏夹或帖子标识无效");
+  return input;
+}
+
 function day(value: unknown): string {
   if (
     typeof value !== "string" ||
@@ -16,13 +32,15 @@ export function buildTopicQuery(
 ): { args: Record<string, unknown>; effectiveRange: EffectiveRange | null } {
   if (!q || typeof q !== "object" || Array.isArray(q))
     throw new ScysError("INVALID_QUERY", "查询格式无效");
-  const kind = q.kind ?? "hot",
+  const author = q.author === undefined ? undefined : parseAuthorRef(q.author);
+  const favorites = q.source === "favorites";
+  const kind = q.kind ?? (author || favorites ? "all" : "hot"),
     source = q.source ?? "all",
     orderBy = q.orderBy ?? "gmt_create",
     page = q.pageIndex ?? 1;
   if (
     !["all", "hot", "digested"].includes(kind) ||
-    !["all", "followed"].includes(source) ||
+    !["all", "followed", "favorites"].includes(source) ||
     !["gmt_create", "gmt_digested", "gmt_win_bid"].includes(orderBy) ||
     !Number.isSafeInteger(page) ||
     page < 1
@@ -47,8 +65,21 @@ export function buildTopicQuery(
     pageIndex: page,
     pageSize: 10,
     displayMode: 2,
-    orderBy,
+    ...(favorites ? { isFavorite: true } : { orderBy }),
   };
+  if (favorites && (author || q.orderBy !== undefined || kind !== "all" ||
+      tagIds.length || q.menuId || q.startDate || q.endDate))
+    throw new ScysError("INVALID_QUERY", "收藏仅支持按关键词和收藏夹筛选");
+  if (q.folderId !== undefined) {
+    if (!favorites) throw new ScysError("INVALID_QUERY", "仅收藏列表可指定收藏夹");
+    args.folderId = favoriteId(q.folderId);
+  }
+  if (author) {
+    if (source === "followed")
+      throw new ScysError("INVALID_QUERY", "不能同时查询作者和关注列表");
+    if ("unionUserId" in author) args.targetUserId = author.unionUserId;
+    else args.targetXqGroupNumber = author.xqGroupNumber;
+  }
   const keyword = q.keyword?.trim();
   if (keyword) {
     if (keyword.length > 500)
@@ -73,6 +104,7 @@ export function buildTopicQuery(
     !start &&
     !end &&
     !keyword &&
+    !author &&
     !q.menuId &&
     !tagIds.length &&
     source === "all" &&

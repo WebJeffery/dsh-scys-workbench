@@ -5,6 +5,12 @@ import type { PostRef } from "./browsing-state.ts";
 import { parseTagPreferences } from "../tags.ts";
 import type { TagPreferences } from "../tags.ts";
 import type {
+  LocalAuthor,
+  LocalFollows,
+  FavoriteFolder,
+  FavoriteMembership,
+  AuthorRef,
+  AuthorProfile,
   FeedQuery,
   FeedPage,
   EffectiveRange,
@@ -88,6 +94,20 @@ export function createApi(request: typeof fetch = (...args) => fetch(...args)) {
       call<Status>("/connect", "POST", {}, signal),
     menus: (signal?: AbortSignal) =>
       call<Menu[]>("/menus", "GET", undefined, signal),
+    localFollows: (signal?: AbortSignal) =>
+      call<LocalFollows>("/local-follows", "GET", undefined, signal),
+    setLocalFollow: (account: string, author: LocalAuthor, following: boolean, signal?: AbortSignal) =>
+      call<LocalFollows>("/local-follows", "PUT", { account, author, following }, signal),
+    favoriteFolders: (signal?: AbortSignal) =>
+      call<FavoriteFolder[]>("/favorites/folders", "GET", undefined, signal),
+    favoriteStatus: ({ entityType, entityId }: PostRef, signal?: AbortSignal) =>
+      call<FavoriteMembership>("/favorites/status", "POST", { entityType, entityId }, signal),
+    saveFavorite: ({ entityType, entityId }: PostRef, folderId: string, action: "add" | "move" | "copy") =>
+      call<{ ok: true }>(action === "add" ? "/favorites/add" : "/favorites/move", "POST", {
+        entityType, entityId, folderId, keepExistingFolders: action === "copy",
+      }),
+    profile: (author: AuthorRef, signal?: AbortSignal) =>
+      call<AuthorProfile>("/profile", "POST", author, signal),
     topics: (query: FeedQuery, signal?: AbortSignal) =>
       call<FeedPage & { effectiveRange: EffectiveRange | null }>(
         "/topics",

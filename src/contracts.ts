@@ -1,5 +1,32 @@
+export type AuthorRef = { unionUserId: string } | { xqGroupNumber: string };
+export interface Author {
+  name: string;
+  avatar: string | null;
+  ref?: AuthorRef;
+  groupNumber?: string;
+}
+export type LocalAuthor = Author & { ref: AuthorRef };
+export interface LocalFollows {
+  owner: Pick<LocalAuthor, "ref" | "groupNumber">;
+  authors: LocalAuthor[];
+}
+export interface AuthorProfile {
+  unionUserId?: string;
+  name: string;
+  avatar: string | null;
+  groupNumber?: string;
+  introduction: string;
+  location: string;
+  gender: string;
+  following: number | null;
+  followers: number | null;
+  likesAndCoins: number | null;
+  followed: boolean;
+}
 export interface FeedQuery {
-  source?: "all" | "followed";
+  author?: AuthorRef;
+  source?: "all" | "followed" | "favorites";
+  folderId?: string;
   kind?: "all" | "hot" | "digested";
   keyword?: string;
   menuId?: string;
@@ -8,6 +35,16 @@ export interface FeedQuery {
   endDate?: string;
   orderBy?: "gmt_create" | "gmt_digested" | "gmt_win_bid";
   pageIndex?: number;
+}
+export interface FavoriteFolder {
+  id: string;
+  name: string;
+  count: number | null;
+  isDefault: boolean;
+}
+export interface FavoriteMembership {
+  favorited: boolean;
+  folderIds: string[];
 }
 export interface Menu {
   id: string;
@@ -20,9 +57,10 @@ export interface Post {
   title: string;
   body: string;
   documentUrl?: string;
-  author: { name: string; avatar: string | null };
+  author: Author;
   createdAt: number | null;
   digested: boolean;
+  favorited?: boolean;
   images: string[];
   tags: Menu[];
   counts: {

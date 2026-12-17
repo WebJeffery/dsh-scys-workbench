@@ -1,3 +1,4 @@
+import { Button } from "./ui/picker/controls.tsx";
 import { MessageCircle, Sparkles } from "lucide-react";
 import "./shared/assistant/assistant.css";
 import { PLUGIN_ID, PLUGIN_TITLE } from "../plugin.ts";
@@ -11,12 +12,13 @@ import type { AuthorizationContext } from "./authorization.tsx";
 import { toast, Toaster } from "sonner";
 import { createApi } from "./api.ts";
 import type { Api, Status } from "./api.ts";
-import type { Post } from "../contracts.ts";
-import { useFeed } from "./use-feed.ts";
+import type { Author, Post } from "../contracts.ts";
+import { useFeed, authorQuery, initialQuery } from "./use-feed.ts";
 import {
   readBrowsingState,
   saveBrowsingState,
   type PostRef,
+  type BrowsingView,
 } from "./browsing-state.ts";
 import type { AssistantContext } from "../assistant/contracts.ts";
 import { KnowledgeComposer } from "./knowledge-composer.tsx";
@@ -53,6 +55,8 @@ export function ScysPage({
     [version, setVersion] = React.useState(0),
     [post, setPost] = React.useState<Post | PostRef | null>(restored.article),
     [search, setSearch] = React.useState("");
+  const [origin, setOrigin] = React.useState<BrowsingView | undefined>(restored.origin);
+  const [authorHint, setAuthorHint] = React.useState<Author>();
   const scroll = React.useRef<HTMLDivElement>(null);
   const positions = React.useRef({
     listScroll: restored.listScroll,
@@ -65,10 +69,11 @@ export function ScysPage({
     if (status?.configured && !error)
       saveBrowsingState({
         query: feed.query,
+        origin,
         article: post,
         ...positions.current,
       });
-  }, [status?.configured, error, feed.query, post]);
+  }, [status?.configured, error, feed.query, post, origin]);
   React.useLayoutEffect(() => {
     if (!needsScroll.current || !status?.configured || error || !scroll.current)
       return;
@@ -80,7 +85,7 @@ export function ScysPage({
       offset > 0 &&
       (post
         ? !detail
-        : feed.loading || feed.tagsLoading || !feed.page.items.length)
+        : feed.loading || feed.tagsLoading || (!feed.page.items.length && !feed.error && feed.page.total === null))
     )
       return;
     needsScroll.current = false;
@@ -93,6 +98,8 @@ export function ScysPage({
     feed.page.items,
     feed.loading,
     feed.tagsLoading,
+    feed.error,
+    feed.page.total,
   ]);
   React.useLayoutEffect(persistView, [persistView]);
 
@@ -111,11 +118,42 @@ export function ScysPage({
     setPost(null);
   }
 
+  function openAuthor(author: Author) {
+    if (!author.ref) return;
+    if (feed.query.author) {
+      returnToList();
+      return;
+    }
+    setOrigin({ query: feed.query, article: post, ...positions.current });
+    setAuthorHint(author);
+    positions.current.listScroll = 0;
+    returnToList();
+    setSearch("");
+    feed.replaceQuery(authorQuery(author.ref));
+  }
+
+  function leaveAuthor() {
+    const query = origin?.query ?? initialQuery;
+    positions.current = {
+      listScroll: origin?.listScroll ?? 0,
+      articleScroll: origin?.articleScroll ?? 0,
+    };
+    needsScroll.current = true;
+    setDetail(null);
+    setPost(origin?.article ?? null);
+    setOrigin(undefined);
+    setAuthorHint(undefined);
+    setSearch(query.keyword ?? "");
+    feed.replaceQuery(query);
+  }
+
   function returnHome() {
     positions.current.listScroll = 0;
     returnToList();
     setSearch("");
-    feed.clear();
+    setOrigin(undefined);
+    setAuthorHint(undefined);
+    feed.replaceQuery({ ...initialQuery });
     scroll.current?.scrollTo(0, 0);
   }
 
@@ -166,6 +204,8 @@ export function ScysPage({
         if (!next.configured) {
           saveBrowsingState(null);
           positions.current = { listScroll: 0, articleScroll: 0 };
+          setOrigin(undefined);
+          setAuthorHint(undefined);
           setPost(null);
           setDetail(null);
         }
@@ -181,15 +221,13 @@ export function ScysPage({
   function configured(next: Status) {
     if (next.auth === "oauth" && next.state === "connected") setSettings(false);
     saveBrowsingState(null);
-    positions.current = { listScroll: 0, articleScroll: 0 };
-    feed.clear();
-    returnToList();
+    returnHome();
     setStatus(next);
     setVersion((n) => n + 1);
   }
   React.useEffect(() => {
     setSearch(feed.query.keyword ?? "");
-  }, [feed.query.keyword]);
+  }, [feed.query.keyword, feed.query.source]);
   const feishuButton = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
     if (feishuOpen || context?.active === false) return;
@@ -220,7 +258,7 @@ export function ScysPage({
       >
         <div className="scys-heading">
           <h1>
-            <button
+            <Button variant="plain"
               className="scys-home-button"
               type="button"
               aria-label={`返回${PLUGIN_TITLE}首页`}
@@ -228,7 +266,7 @@ export function ScysPage({
             >
               <Brand size={28} />
               <span className="scys-home-title">{PLUGIN_TITLE}</span>
-            </button>
+            </Button>
           </h1>
           <span
             className={
@@ -245,13 +283,13 @@ export function ScysPage({
         </div>
         <div className="scys-header-actions">
           {status?.configured && feed.error && (
-            <button
+            <Button variant="outline"
               className="scys-button"
               disabled={authorization.phase !== "idle"}
               onClick={() => void authorization.start()}
             >
               重新授权连接
-            </button>
+            </Button>
           )}
           {status?.configured && (
             <form
@@ -268,20 +306,21 @@ export function ScysPage({
               <Icon name="search" size={16} />
               <input
                 type="search"
-                aria-label="搜索帖子"
-                placeholder="搜索内容"
+                aria-label={feed.query.source === "favorites" ? "搜索收藏" : feed.query.author ? "搜索该作者的帖子" : "搜索帖子"}
+                placeholder={feed.query.source === "favorites" ? "搜索收藏" : feed.query.author ? "搜索该作者的帖子" : "搜索内容"}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
-              <button className="scys-button" type="submit">
+              <Button variant="outline" className="scys-button" type="submit">
                 搜索
-              </button>
+              </Button>
             </form>
           )}
-          <button
+          <Button variant="ghost"
             data-scys-assistant
             className="scys-ai-toggle"
             type="button"
+            title="AI 助手"
             aria-label="AI 助手"
             aria-expanded={assistant.open}
             aria-pressed={assistant.open}
@@ -290,8 +329,8 @@ export function ScysPage({
           >
             <Sparkles size={18} />
             <span>AI 助手</span>
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost"
             ref={feishuButton}
             className="scys-ai-toggle scys-feishu-toggle"
             type="button"
@@ -305,8 +344,8 @@ export function ScysPage({
             <MessageCircle size={18} aria-hidden />
             <span>飞书助手</span>
             {feishuOnline && <i className="scys-feishu-online-dot" aria-hidden />}
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost"
             data-scys-settings
             className="scys-icon-button"
             aria-label="连接设置"
@@ -314,7 +353,7 @@ export function ScysPage({
             onClick={() => setSettings(true)}
           >
             <Icon name="settings" size={18} />
-          </button>
+          </Button>
         </div>
       </header>
       <AssistantSplitView
@@ -347,7 +386,7 @@ export function ScysPage({
             <div className="scys-empty">
               <h2>暂时无法读取连接状态</h2>
               <p>{error}</p>
-              <button
+              <Button variant="outline"
                 className="scys-button"
                 onClick={() => {
                   setError("");
@@ -355,7 +394,7 @@ export function ScysPage({
                 }}
               >
                 重试
-              </button>
+              </Button>
             </div>
           ) : !status ? (
             <div className="scys-empty">
@@ -367,12 +406,12 @@ export function ScysPage({
               <h2>连接生财账号</h2>
               <p>通过官方 MCP 搜索帖子、浏览热门内容和阅读精华。</p>
               <AuthorizationControl control={authorization} />
-              <button
+              <Button variant="ghost"
                 className="scys-text-button scys-advanced-link"
                 onClick={() => setSettings(true)}
               >
                 高级设置
-              </button>
+              </Button>
               <a
                 href="https://scys.com/onepage/mcpHelp"
                 target="_blank"
@@ -386,17 +425,26 @@ export function ScysPage({
               <div hidden={!!post}>
                 <Feed
                   feed={feed}
+                  api={api}
+                  authorHint={authorHint}
+                  onOpenAuthor={openAuthor}
+                  onLeaveAuthor={leaveAuthor}
+                  originIsArticle={!!origin?.article}
                   onAssist={(p) => void assistant.openForPost(p)}
                   onOpenPost={openPost}
                 />
               </div>
               {post && (
                 <Reader
+                  key={post.entityType + ":" + post.entityId}
                   api={api}
                   post={post}
                   viewport={scroll}
                   onDetail={setDetail}
                   onAssist={(p) => void assistant.openForPost(p)}
+                  onOpenAuthor={openAuthor}
+                  inAuthor={!!feed.query.author}
+                  onFavoriteSaved={feed.favoriteSaved}
                   onBack={returnToList}
                 />
               )}

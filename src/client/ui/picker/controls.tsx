@@ -32,7 +32,7 @@ export const PopoverContent = forwardRef<
 });
 
 type ButtonProps = ComponentPropsWithoutRef<"button"> & {
-  variant?: "outline" | "ghost" | "primary";
+  variant?: "outline" | "ghost" | "primary" | "plain";
   size?: "icon-sm" | "icon-xs" | "sm";
 };
 
@@ -46,7 +46,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
         ref={ref}
         type={type}
-        className={`ui-picker-button ${className}`}
+        className={variant === "plain" ? className : `ui-picker-button ${className}`}
         data-variant={variant}
         data-size={size}
       />

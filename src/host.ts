@@ -13,6 +13,7 @@ import {
   type FeishuConnector,
 } from "./feishu.ts";
 import type { AssistantLlm, ModelSelection } from "./assistant/service.ts";
+import { createFollowStore } from "./local-follows.ts";
 import { createTagPreferenceStore } from "./tag-preferences.ts";
 import { createScysOAuth, SCYS_MCP_URL } from "./oauth.ts";
 import type { AuthProvider } from "@earendil-works/pi-mcp";
@@ -25,8 +26,8 @@ import {
 } from "./config.ts";
 import { ScysError, record, TOPIC_COMMENT_MAX_PAGES, TOPIC_COMMENT_PAGE_SIZE } from "./contracts.ts";
 import type { RemoteConfig, FeedQuery } from "./contracts.ts";
-import { buildTopicQuery } from "./query.ts";
-import { normalizeMenus, normalizeFeed, normalizeDetail, normalizeComments } from "./normalize.ts";
+import { buildTopicQuery, parseAuthorRef, favoriteId } from "./query.ts";
+import { normalizeMenus, normalizeFeed, normalizeDetail, normalizeComments, normalizeProfile, normalizeFolders, normalizeMembership } from "./normalize.ts";
 interface KnowledgeAgent {
   ctx: {
     tools: { register(tool: ReturnType<typeof createKnowledgeTool>): () => void };
@@ -117,6 +118,7 @@ export function createScysHost(
   ) => Client = createScysClient,
   readDocument: ReadFeishuDocument = readFeishuDocument,
 ) {
+  const followStores = new WeakMap<Client, ReturnType<typeof createFollowStore>>();
   const store = createConfigStore(root),
     tagPreferences = createTagPreferenceStore(root);
   let client: Client | undefined,
@@ -474,6 +476,61 @@ export function createScysHost(
                   return;
                 }
                 // Validate before connecting so invalid queries remain actionable offline.
+                if (path === "/local-follows" && (method === "GET" || method === "PUT")) {
+                  const input = method === "PUT" ? await body(req) : undefined;
+                  const active = await getClient(signal);
+                  let follows = followStores.get(active);
+                  if (!follows) {
+                    // An empty profile query explicitly identifies the connected account.
+                    const self = await active.call("getProfileInfo", {}, signal);
+                    signal.throwIfAborted();
+                    follows = createFollowStore(root, self);
+                    followStores.set(active, follows);
+                  }
+                  const data = method === "PUT"
+                    ? await follows.update(input, signal)
+                    : await follows.read();
+                  signal.throwIfAborted();
+                  json(res, 200, data);
+                  return;
+                }
+                if (path === "/favorites/folders" && method === "GET") {
+                  const active = await getClient(signal);
+                  const folders = await active.call("listMyFavoriteFolders", {}, signal);
+                  json(res, 200, normalizeFolders(folders));
+                  return;
+                }
+                if (method === "POST" && ["/favorites/status", "/favorites/add", "/favorites/move"].includes(path)) {
+                  const input = record(await body(req));
+                  const { entityType } = input;
+                  if (entityType !== "xq_topic" && entityType !== "forum_topic")
+                    throw new ScysError("INVALID_QUERY", "帖子类型无效");
+                  const post = { entityType, entityId: favoriteId(input.entityId) };
+                  if (path === "/favorites/status") {
+                    const active = await getClient(signal);
+                    const status = await active.call("getMyTopicFavoriteFolders", post, signal);
+                    json(res, 200, normalizeMembership(status));
+                    return;
+                  }
+                  const folderId = favoriteId(input.folderId);
+                  const moving = path === "/favorites/move";
+                  if (moving && typeof input.keepExistingFolders !== "boolean")
+                    throw new ScysError("INVALID_QUERY", "请选择是否保留原收藏夹");
+                  const active = await getClient(signal);
+                  signal.throwIfAborted();
+                  const result = moving
+                    ? await active.call("moveFavorite", {
+                        ...post, targetFolderIds: [folderId], keepExistingFolders: input.keepExistingFolders,
+                      }, signal)
+                    : await active.call("addFavorite", { ...post, folderId }, signal);
+                  if (result !== true && record(result).value !== true)
+                    throw new ScysError("INVALID_RESPONSE", "未确认收藏操作成功，请刷新后检查", 502);
+                  json(res, 200, { ok: true });
+                  return;
+                }
+                const profile = path === "/profile" && method === "POST"
+                  ? parseAuthorRef(await body(req))
+                  : null;
                 const query =
                   path === "/topics" && method === "POST"
                     ? buildTopicQuery((await body(req)) as FeedQuery)
@@ -499,6 +556,7 @@ export function createScysHost(
                   detailArgs = { entityId, entityType };
                 }
                 if (
+                  !profile &&
                   !query &&
                   !detailArgs &&
                   !(path === "/menus" && method === "GET")
@@ -511,7 +569,9 @@ export function createScysHost(
                 const active = await getClient(signal);
                 signal.throwIfAborted();
                 let data: unknown;
-                if (query)
+                if (profile)
+                  data = normalizeProfile(await active.call("getProfileInfo", profile, signal));
+                else if (query)
                   data = {
                     ...normalizeFeed(
                       await active.call("searchTopic", query.args, signal),

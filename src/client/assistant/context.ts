@@ -11,7 +11,9 @@ export function articleContext(post: Post): AssistantContext {
 export function feedContext(posts: Post[], query: FeedQuery): AssistantContext {
   return {
     kind: "feed",
-    title: query.keyword ? `搜索：${query.keyword}` : "当前列表",
+    title: query.source === "favorites"
+      ? query.keyword ? "收藏搜索：" + query.keyword : "我的收藏"
+      : query.keyword ? `搜索：${query.keyword}` : "当前列表",
     completeness: "summary",
     posts: posts
       .slice(0, 10)

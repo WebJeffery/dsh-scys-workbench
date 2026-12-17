@@ -4,7 +4,10 @@ import { McpClient, StreamableHttpTransport } from "@earendil-works/pi-mcp";
 import { ScysError, record } from "./contracts.ts";
 import type { RemoteConfig } from "./contracts.ts";
 const requiredTools = ["listMenu", "searchTopic", "topicDetail"] as const;
-const tools = [...requiredTools, "pageTopicComment"] as const;
+const tools = [
+  ...requiredTools, "pageTopicComment", "getProfileInfo", "listMyFavoriteFolders",
+  "getMyTopicFavoriteFolders", "addFavorite", "moveFavorite",
+] as const;
 type ToolName = (typeof tools)[number];
 export function createScysClient(
   config: RemoteConfig,
@@ -73,7 +76,13 @@ export function createScysClient(
     if (!connected || closed)
       throw new ScysError("NOT_CONNECTED", "请先检测连接", 409);
     if (!available.has(name))
-      throw new ScysError("MISSING_TOOLS", "当前 MCP 服务未提供评论读取工具", 409);
+      throw new ScysError(
+        "MISSING_TOOLS",
+        name === "getProfileInfo" ? "当前 MCP 服务未提供用户资料"
+          : name === "pageTopicComment" ? "当前 MCP 服务未提供评论读取工具"
+          : "当前 MCP 服务未提供此收藏功能，请检查生财授权",
+        409,
+      );
     const result = await client
       .callTool(name, args, { signal, timeoutMs: 30_000 })
       .catch((e) => {
@@ -125,7 +134,9 @@ export function createScysClient(
         );
       throw new ScysError(
         "UPSTREAM_ERROR",
-        "生财接口拒绝此请求，请检查授权和筛选条件",
+        name === "addFavorite" || name === "moveFavorite"
+          ? "收藏操作未完成，请检查生财写入权限并刷新收藏状态"
+          : "生财接口拒绝此请求，请检查授权和筛选条件",
         502,
       );
     }

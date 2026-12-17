@@ -102,3 +102,46 @@ test("invalid multi-tag queries fail validation instead of broadening to all pos
     (e) => e.code === "INVALID_QUERY",
   );
 });
+
+test("author timelines use a single exact ID and have no implicit date or hot filter", () => {
+  const author = { unionUserId: "9007199254740993123" };
+  const query = buildTopicQuery({ author }, now);
+  assert.deepEqual(query.args, {
+    targetUserId: author.unionUserId, pageSize: 10, pageIndex: 1,
+    displayMode: 2, orderBy: "gmt_create",
+  });
+  assert.equal(query.effectiveRange, null);
+  const groupQuery = buildTopicQuery({
+    author: { xqGroupNumber: "144257" }, pageIndex: 2, kind: "digested",
+    keyword: " skill ", startDate: "2026-11-26",
+  });
+  assert.equal(groupQuery.args.targetXqGroupNumber, "144257");
+  assert.equal(groupQuery.args.targetUserId, undefined);
+  assert.equal(groupQuery.args.pageIndex, 2);
+  assert.equal(groupQuery.args.isDigested, true);
+  assert.equal(groupQuery.args.keyword, "skill");
+  assert.equal(groupQuery.effectiveRange.implicit, false);
+  for (const invalid of [null, {}, { unionUserId: 123 }, { unionUserId: "0" },
+    { xqGroupNumber: "" }, { ...author, xqGroupNumber: "1" }]) {
+    assert.throws(() => buildTopicQuery({ author: invalid }), { code: "INVALID_QUERY" });
+  }
+  assert.throws(() => buildTopicQuery({ author, source: "followed" }), { code: "INVALID_QUERY" });
+});
+
+test("favorites use collection time with no implicit filters, source or sort conflicts", () => {
+  const folderId = "9007199254740993123";
+  const query = buildTopicQuery({ source: "favorites", folderId, keyword: " FDE ", pageIndex: 2 });
+  assert.equal(query.effectiveRange, null);
+  assert.deepEqual(query.args, {
+    pageIndex: 2, pageSize: 10, displayMode: 2, isFavorite: true, folderId, keyword: "FDE",
+  });
+  assert.deepEqual(buildTopicQuery({ source: "favorites" }).args, {
+    pageIndex: 1, pageSize: 10, displayMode: 2, isFavorite: true,
+  });
+  for (const patch of [{ folderId: 42 }, { folderId: "0" }, { folderId: "1 " },
+    { author: { unionUserId: "4" } }, { orderBy: "gmt_create" }, { kind: "hot" },
+    { tagIds: ["1"] }, { startDate: "2026-12-15" }]) {
+    assert.throws(() => buildTopicQuery({ source: "favorites", ...patch }), { code: "INVALID_QUERY" });
+  }
+  assert.throws(() => buildTopicQuery({ source: "followed", folderId }), { code: "INVALID_QUERY" });
+});

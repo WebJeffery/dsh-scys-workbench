@@ -4,6 +4,8 @@ import {
   normalizeFeed,
   normalizeDetail,
   normalizeMenus,
+  normalizeMembership,
+  normalizeFolders,
 } from "../src/normalize.ts";
 const row = {
   topicDTO: {
@@ -69,4 +71,31 @@ test("menus accept official array or items and drop unsafe URLs", () => {
     normalizeDetail({ ...row, detailUrl: "javascript:alert(1)" }).url,
     null,
   );
+});
+
+test("plain text excerpts show quotation marks without interpreting HTML or rewriting the reader", () => {
+  const articleContent = "&ldquo;项目&rdquo;&hellip; &lt;img&gt;";
+  const item = { ...row, topicDTO: { ...row.topicDTO, articleContent } };
+  assert.equal(normalizeFeed({ items: [item] }).items[0].body, "“项目”… &lt;img&gt;");
+  assert.equal(normalizeDetail(item).body, articleContent);
+});
+
+test("post identity prefers the union ID and never mistakes a local user ID for it", () => {
+  const author = (fields) => normalizeDetail({ ...row, topicUserDTO: fields }).author;
+  const unionUserId = "9007199254740993123";
+  assert.deepEqual(author({ unionUserId, groupNumber: "123" }).ref, { unionUserId });
+  assert.deepEqual(author({ userId: "456", groupNumber: 123 }).ref, { xqGroupNumber: "123" });
+  assert.equal(author({ userId: "456", unionUserId: Number(unionUserId), groupNumber: "0" }).ref, undefined);
+});
+
+test("favorite folders preserve exact IDs, zero counts and an empty membership", () => {
+  const id = "9007199254740993123";
+  assert.deepEqual(normalizeFolders({ items: [{ id, folderName: " 选题 ", favoriteCount: 0 }] }), [
+    { id, name: "选题", count: 0, isDefault: false },
+  ]);
+  assert.deepEqual(normalizeMembership({ favorited: false }), { favorited: false, folderIds: [] });
+  for (const invalid of [{}, { favorited: true }, { favorited: true, folderIds: [Number(id)] }]) {
+    assert.throws(() => normalizeMembership(invalid), { code: "INVALID_RESPONSE" });
+  }
+  assert.throws(() => normalizeFolders({ items: [{ id: "0" }] }), { code: "INVALID_RESPONSE" });
 });

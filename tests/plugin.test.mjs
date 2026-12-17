@@ -32,3 +32,10 @@ test("the installed listing and sidebar share the workbench name and icon", asyn
     /import workbenchIcon from "\.\.\/\.\.\/assets\/icon\.svg"/,
   );
 });
+
+test("desktop activation only depends on the web server and authenticated connection", async () => {
+  const { inject } = await import("../src/index.ts");
+  // Cordis treats every key in an object-form inject as a prerequisite.
+  const services = Array.isArray(inject) ? inject : Object.keys(inject);
+  assert.deepEqual([...services].sort(), ["connection", "webServer"]);
+});

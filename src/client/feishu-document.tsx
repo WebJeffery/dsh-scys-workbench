@@ -1,4 +1,6 @@
 import React from "react";
+import { documentImageIndex } from "./article-images.ts";
+import { ReaderImage } from "./reader-image.tsx";
 import { safeUrl } from "../contracts.ts";
 
 const elements = new Set([
@@ -7,7 +9,7 @@ const elements = new Set([
   "ol", "ul", "li", "blockquote", "thead", "tbody", "tfoot", "tr", "th", "td",
   "col", "colgroup",
 ]);
-const ignored = new Set(["title", "script", "style", "iframe", "object", "svg", "img"]);
+const ignored = new Set(["title", "script", "style", "iframe", "object", "svg"]);
 
 function color(element: Element, name: string): string | undefined {
   const value = element.getAttribute(name);
@@ -19,13 +21,22 @@ function positiveInt(element: Element, name: string, limit = 100): number | unde
   return Number.isSafeInteger(value) && value > 0 && value <= limit ? value : undefined;
 }
 
-function render(node: Node, key: number): React.ReactNode {
+type ResolveImage = (source: string) => string | undefined;
+
+function render(node: Node, key: number, resolveImage: ResolveImage): React.ReactNode {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent;
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
   const element = node as Element;
   const name = element.localName.toLowerCase();
   if (ignored.has(name)) return null;
-  const children = Array.from(element.childNodes, render);
+  if (name === "img") {
+    const url = resolveImage(element.getAttribute("src") ?? "");
+    if (!url) return null;
+    return <ReaderImage key={key} src={url}
+      alt={element.getAttribute("name") || element.getAttribute("alt") || "正文配图"}
+      width={positiveInt(element, "width", 50000)} height={positiveInt(element, "height", 50000)} />;
+  }
+  const children = Array.from(element.childNodes, (child, index) => render(child, index, resolveImage));
   if (name === "callout") {
     const emoji = element.getAttribute("emoji");
     const style = {
@@ -64,9 +75,17 @@ function render(node: Node, key: number): React.ReactNode {
   return React.createElement(name, { key, style, start, ...spans }, children);
 }
 
-export function parseFeishuDocument(xml: string): React.ReactNode | null {
+export function parseFeishuDocument(xml: string, images: readonly string[]) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return null;
   const doc = new DOMParser().parseFromString("<document>" + xml + "</document>", "application/xml");
   if (doc.querySelector("parsererror") || !doc.documentElement.textContent?.trim()) return null;
-  return Array.from(doc.documentElement.childNodes, render);
+  const bySource = documentImageIndex(images);
+  const used = new Set<string>();
+  const resolveImage: ResolveImage = (source) => {
+    const url = bySource.get(source);
+    if (url) used.add(url);
+    return url;
+  };
+  const content = Array.from(doc.documentElement.childNodes, (child, index) => render(child, index, resolveImage));
+  return { content, attachments: images.filter(url => !used.has(url)) };
 }

@@ -13,7 +13,7 @@ export function findFeishuDocument(body: string): string | undefined {
         url.protocol === "https:" &&
         !url.username && !url.password && !url.port &&
         /(?:^|\.)(?:feishu\.cn|larksuite\.com)$/.test(url.hostname) &&
-        /^\/docx\/[a-z\d]+\/?$/i.test(url.pathname)
+        /^\/(?:docx|wiki)\/[a-z\d]+\/?$/i.test(url.pathname)
       ) links.add(url.origin + url.pathname.replace(/\/$/, ""));
     } catch {
       // The source can contain arbitrary links or malformed encodings.

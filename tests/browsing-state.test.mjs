@@ -40,3 +40,31 @@ test("ignores invalid storage and recovers valid navigation independently", () =
     { query: undefined, article: null, listScroll: 0, articleScroll: 0 },
   );
 });
+
+test("author posts and the view that opened them survive reload without storing profile data", () => {
+  const state = {
+    query: { author: { xqGroupNumber: "123", name: "private name" }, kind: "all", pageIndex: 2 },
+    listScroll: 320, articleScroll: 0, article: null,
+    origin: {
+      query: { source: "followed", pageIndex: 4, kind: "hot" },
+      article: { entityType: "xq_topic", entityId: "55", body: "private body" },
+      listScroll: 99, articleScroll: 184,
+    },
+  };
+  const raw = serializeBrowsingState(state);
+  assert.ok(!raw.includes("private"));
+  const saved = parseBrowsingState(raw);
+  assert.deepEqual(saved.query.author, { xqGroupNumber: "123" });
+  assert.deepEqual(saved.origin.query, state.origin.query);
+  assert.equal(saved.origin.article.entityId, "55");
+  assert.equal(saved.origin.articleScroll, 184);
+  assert.equal(parseBrowsingState(raw.replace('"123"', '"0"')).query, undefined);
+});
+
+test("restore a favorite folder across article and author navigation", () => {
+  const query = { source: "favorites", folderId: "98765432109999999", keyword: "FDE", pageIndex: 2 };
+  const folder = { query, listScroll: 129, article: null, articleScroll: 0 };
+  assert.deepEqual(parseBrowsingState(serializeBrowsingState(folder)), folder);
+  const author = { ...folder, query: { author: { unionUserId: "3" } }, origin: folder };
+  assert.deepEqual(parseBrowsingState(serializeBrowsingState(author)), author);
+});

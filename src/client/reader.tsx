@@ -1,3 +1,4 @@
+import { Button } from "./ui/picker/controls.tsx";
 import { StreamingMarkdown } from "./ui/StreamingMarkdown.tsx";
 import React from "react";
 import { ArrowUp, MessageSquare, Sparkles } from "lucide-react";
@@ -7,7 +8,10 @@ import type { Api } from "./api.ts";
 import type { Post } from "../contracts.ts";
 import type { PostRef } from "./browsing-state.ts";
 import { safeUrl } from "../contracts.ts";
+import { asFavorited, FavoriteAction } from "./favorites.tsx";
 import { PostMeta, PostStats } from "./feed.tsx";
+import { placeArticleImages } from "./article-images.ts";
+import { ReaderImage } from "./reader-image.tsx";
 import { parseFeishuDocument } from "./feishu-document.tsx";
 import { PostComments } from "./post-comments.tsx";
 import { Icon } from "./icon.tsx";
@@ -26,14 +30,7 @@ export const markdownComponents = {
   img: ({ src, alt, title }: React.ComponentProps<"img">) => {
     const url = safeUrl(src);
     return url ? (
-      <img
-        className="scys-reader-image"
-        src={url}
-        alt={alt ?? ""}
-        title={title}
-        loading="lazy"
-        referrerPolicy="no-referrer"
-      />
+      <ReaderImage src={url} alt={alt ?? ""} title={title} />
     ) : (
       <span>{alt}</span>
     );
@@ -61,6 +58,9 @@ export function Reader({
   post,
   viewport,
   onBack,
+  onOpenAuthor,
+  inAuthor,
+  onFavoriteSaved,
   onAssist,
   onDetail,
 }: {
@@ -68,10 +68,14 @@ export function Reader({
   post: Post | PostRef;
   viewport: React.RefObject<HTMLDivElement | null>;
   onBack: () => void;
+  onOpenAuthor: (author: Post["author"]) => void;
+  inAuthor: boolean;
+  onFavoriteSaved: (post: Post) => void;
   onAssist?: (post: Post) => void;
   onDetail?: (post: Post) => void;
 }) {
   const [detail, setDetail] = React.useState<Post | null>(null),
+    [saved, setSaved] = React.useState(false),
     [error, setError] = React.useState(""),
     [revision, setRevision] = React.useState(0),
     [retryAt, setRetryAt] = React.useState(0),
@@ -121,24 +125,36 @@ export function Reader({
       });
     return () => controller.abort();
   }, [api, detail]);
-  const formatted = React.useMemo(
-    () => document && document.source === detail?.documentUrl ? parseFeishuDocument(document.xml) : null,
-    [detail?.documentUrl, document],
-  );
-  const item = detail ?? ("title" in post ? post : null);
+  const article = React.useMemo(() => {
+    if (!detail) return null;
+    const plain = placeArticleImages(detail.body, detail.images);
+    const rich = document && document.source === detail.documentUrl
+      ? parseFeishuDocument(document.xml, detail.images)
+      : null;
+    // A newer or incomplete Feishu document may no longer match the post snapshot.
+    if (rich && rich.attachments.length <= plain.attachments.length)
+      return { body: <div className="scys-reader-body scys-feishu-document">{rich.content}</div>, attachments: rich.attachments };
+    return { body: <Body text={plain.markdown} />, attachments: plain.attachments };
+  }, [detail, document]);
+  const source = detail ?? ("title" in post ? post : null);
+  const item = source && saved ? asFavorited(source) : source;
+  function favoriteSaved(value: Post) {
+    setSaved(true);
+    onFavoriteSaved(value);
+  }
   const body = React.useRef<HTMLDivElement>(null);
   const comments = React.useRef<HTMLDivElement>(null);
-  const { chapters, active } = useReaderOutline(body, viewport, formatted ?? detail?.body);
+  const { chapters, active } = useReaderOutline(body, viewport, article?.body);
   function jump(target: HTMLElement | null) {
     if (target && viewport.current) jumpToReaderTarget(viewport.current, target);
   }
   return (
     <section className="scys-reader">
       <div className="scys-reader-nav">
-        <button className="scys-text-button" onClick={onBack}>
+        <Button variant="ghost" className="scys-text-button" onClick={onBack}>
           <Icon name="arrow" />
-          返回列表
-        </button>
+          {inAuthor ? "返回作者帖子" : "返回列表"}
+        </Button>
         {item?.url && (
           <a
             href={item.url}
@@ -156,57 +172,50 @@ export function Reader({
           <ReaderOutline chapters={chapters} active={active} onJump={jump} />
         )}
         <div className="scys-reader-tools" role="group" aria-label="阅读快捷操作">
-          <button type="button" onClick={() => jump(comments.current)}>
+          <Button variant="ghost" type="button" onClick={() => jump(comments.current)}>
             <MessageSquare size={17} aria-hidden="true" />
             <span>评论</span>
-          </button>
+          </Button>
+          {item && (
+            <FavoriteAction placement="sidebar" api={api} post={item} onSaved={favoriteSaved} />
+          )}
           {item && onAssist && (
-            <button type="button" onClick={() => onAssist(item)}>
+            <Button variant="ghost" type="button" onClick={() => onAssist(item)}>
               <Sparkles size={17} aria-hidden="true" />
               <span>问 AI</span>
-            </button>
+            </Button>
           )}
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={() => viewport.current?.scrollTo({ top: 0 })}
           >
             <ArrowUp size={17} aria-hidden="true" />
             <span>顶部</span>
-          </button>
+          </Button>
         </div>
         <div className="scys-reader-sheet">
           <article>
-            {item && <PostMeta post={item} />}
+            {item && <PostMeta post={item} onOpenAuthor={onOpenAuthor} />}
             <h1>{item?.title || "帖子详情"}</h1>
             <div ref={body}>
               {error ? (
                 <div className="scys-inline-error" role="alert">
                   {error}
-                  <button
+                  <Button variant="outline"
                     className="scys-button"
                     disabled={retrySeconds > 0}
                     onClick={() => setRevision((n) => n + 1)}
                   >
                     {retrySeconds ? `${retrySeconds} 秒后重试` : "重试"}
-                  </button>
+                  </Button>
                 </div>
               ) : !detail ? (
                 <p className="scys-note">正在加载完整内容…</p>
               ) : (
                 <>
-                  {formatted ? (
-                    <div className="scys-reader-body scys-feishu-document">{formatted}</div>
-                  ) : (
-                    <Body text={detail.body} />
-                  )}
-                  {detail.images.map((url, i) => (
-                    <img
-                      className="scys-reader-image"
-                      key={url}
-                      src={url}
-                      alt={`帖子配图 ${i + 1}`}
-                      referrerPolicy="no-referrer"
-                    />
+                  {article?.body}
+                  {article?.attachments.map((url, i) => (
+                    <ReaderImage key={url + i} src={url} alt={"帖子配图 " + (i + 1)} />
                   ))}
                 </>
               )}
@@ -218,7 +227,7 @@ export function Reader({
                     <span key={tag.id}>{tag.name}</span>
                   ))}
                 </div>
-                <PostStats post={item} />
+                <PostStats api={api} post={item} onSaved={favoriteSaved} />
               </div>
             )}
           </article>

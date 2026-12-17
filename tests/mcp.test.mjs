@@ -166,3 +166,12 @@ test("redirects are never followed with user authentication headers", async (t) 
   await assert.rejects(() => c.connect());
   assert.equal(f.calls.length, 1);
 });
+
+test("profile support is optional for servers that can already list posts", async (t) => {
+  const f = await fixture(t);
+  const client = createScysClient({ url: f.url, headers: {} });
+  t.after(() => client.close());
+  await client.connect();
+  await assert.rejects(client.call("getProfileInfo", { unionUserId: "123" }), { code: "MISSING_TOOLS" });
+  assert.deepEqual(await client.call("searchTopic", { targetUserId: "123" }), { items: [] });
+});

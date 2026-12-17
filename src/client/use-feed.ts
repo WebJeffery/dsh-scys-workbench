@@ -1,3 +1,5 @@
+import { asFavorited } from "./favorites.tsx";
+import { useLocalFollows } from "./use-local-follows.ts";
 import { useTagPreferences } from "./use-tag-preferences.ts";
 import {
   classifyTag,
@@ -11,6 +13,7 @@ import { toast } from "sonner";
 import { ApiError } from "./api.ts";
 import type { Api } from "./api.ts";
 import type {
+  Post,
   FeedQuery,
   FeedPage,
   EffectiveRange,
@@ -22,6 +25,11 @@ export const initialQuery: FeedQuery = {
   orderBy: "gmt_create",
   pageIndex: 1,
 };
+export function authorQuery(
+  author: NonNullable<FeedQuery["author"]>,
+): FeedQuery {
+  return { ...initialQuery, kind: "all", author };
+}
 export function useFeed(
   api: Api,
   ready: boolean,
@@ -42,7 +50,11 @@ export function useFeed(
     [reload, setReload] = useState(0),
     [retryAt, setRetryAt] = useState(0),
     [clock, setClock] = useState(Date.now());
+  const localFollows = useLocalFollows(
+    api, ready && (!!query.author || query.source === "followed"), version,
+  );
   const sequence = useRef(0);
+  const previousFeed = useRef(initialQuery);
   const menus = useMemo(
     () =>
       mergeTagCatalogue(remoteMenus, tagSettings.preferences.knownTags ?? []),
@@ -50,6 +62,7 @@ export function useFeed(
   );
   useEffect(() => {
     setPage({ items: [], total: null, hasNext: false });
+    previousFeed.current = initialQuery;
     setMenus([]);
     setError(null);
     setRetryAt(0);
@@ -78,11 +91,21 @@ export function useFeed(
     const abort = new AbortController(),
       seq = ++sequence.current;
     setLoading(true);
+    if (query.author || query.source === "favorites")
+      setPage({ items: [], total: null, hasNext: false });
     setError(null);
     api
       .topics(query, abort.signal)
       .then((next) => {
         if (!abort.signal.aborted && sequence.current === seq) {
+          if (
+            query.source === "favorites" &&
+            !next.items.length &&
+            (query.pageIndex ?? 1) > 1
+          ) {
+            setQuery({ ...query, pageIndex: 1 });
+            return;
+          }
           setPage(next);
           setRetryAt(0);
         }
@@ -163,7 +186,48 @@ export function useFeed(
       pageIndex: 1,
     }));
   }
+  function replaceQuery(next: FeedQuery) {
+    setPage({ items: [], total: null, hasNext: false });
+    setError(null);
+    setLoading(true);
+    setQuery(next);
+  }
+  function selectSource(source: NonNullable<FeedQuery["source"]>) {
+    if (source === (query.source ?? "all")) return;
+    if (source === "favorites") {
+      previousFeed.current = query;
+      replaceQuery({ source, kind: "all", pageIndex: 1 });
+    } else if (query.source === "favorites") {
+      const previous = previousFeed.current;
+      replaceQuery({
+        ...previous,
+        source,
+        pageIndex: previous.source === source ? previous.pageIndex : 1,
+      });
+    } else {
+      change({ source });
+    }
+  }
+  function favoriteSaved(post: Post) {
+    if (query.source === "favorites") {
+      setReload((n) => n + 1);
+      return;
+    }
+    setPage((previous) => ({
+      ...previous,
+      items: previous.items.map((item) =>
+        item.entityType === post.entityType && item.entityId === post.entityId
+          ? asFavorited(item)
+          : item,
+      ),
+    }));
+  }
   return {
+    replaceQuery,
+    selectSource,
+    favoriteSaved,
+    localFollows,
+    reload,
     tagPreferences: tagSettings.preferences,
     tagsLoading: menuLoading || tagSettings.loading,
     tagsError: menuError || tagSettings.error,
@@ -182,6 +246,13 @@ export function useFeed(
     retrySeconds: Math.max(0, Math.ceil((retryAt - clock) / 1000)),
     refresh: () => setReload((n) => n + 1),
     setPage: (pageIndex: number) => setQuery((q) => ({ ...q, pageIndex })),
-    clear: () => setQuery({ ...initialQuery }),
+    clear: () =>
+      setQuery(
+        query.source === "favorites"
+          ? { source: "favorites", kind: "all", pageIndex: 1 }
+          : query.author
+            ? authorQuery(query.author)
+            : { ...initialQuery },
+      ),
   };
 }
